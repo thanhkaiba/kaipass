@@ -5,6 +5,7 @@ import { LogoAssist } from './LogoAssist';
 import { Setting, Switch } from './Settings';
 import type { Session } from '../lib/session';
 import { ACCENTS, EMOJI, getAccent, loadPack, PACKS, setAccent, setPack, useIconPack, type PackId } from './iconPack';
+import { THEMES, setTheme, useTheme } from '../lib/theme';
 
 const PREVIEW = ['lock', 'key', 'star', 'card', 'cloud', 'sparkle'];
 
@@ -93,8 +94,33 @@ function BrandSettings({ session, onOpenAi }: { session: Session; onOpenAi: () =
 export function LookSettings({ session, onOpenAi }: { session: Session; onOpenAi: () => void }) {
   const pack = useIconPack();
   const [accent, setAcc] = useState(getAccent);
+  const themeId = useTheme();
   return (
     <>
+      <div className="stack">
+        <h3>Giao diện</h3>
+        <div className="themes" role="radiogroup" aria-label="Giao diện">
+          {THEMES.map((t) => (
+            <button
+              type="button"
+              key={t.id}
+              className="theme-card"
+              aria-pressed={themeId === t.id}
+              aria-label={`Giao diện ${t.label}`}
+              onClick={() => setTheme(t.id)}
+            >
+              <span
+                className="theme-preview"
+                style={t.bg ? { backgroundImage: `url("${t.bg}")` } : { background: t.preview }}
+              />
+              <span className="theme-name">
+                <strong>{t.label}</strong>
+                <small>{t.note}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
       <BrandSettings session={session} onOpenAi={onOpenAi} />
       <div className="stack">
         <h3>Bộ icon</h3>

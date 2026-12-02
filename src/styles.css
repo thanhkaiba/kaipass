@@ -3159,3 +3159,240 @@ body {
 .passkey-value .icon {
   color: var(--accent);
 }
+
+/* ==== themes ==== */
+
+/* Shared: background image behind everything */
+html[data-theme]:not([data-theme="minimal"]) body {
+  background-image: var(--theme-bg);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+
+html[data-theme]:not([data-theme="minimal"]) .center {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0%, color-mix(in srgb, var(--bg) 50%, transparent) 100%);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .panel {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .sidebar {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .list {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .detail-pane {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .modal {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .settings-tabs {
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme]:not([data-theme="minimal"]) .toast {
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+
+/* -- Anime: pink / sakura -- */
+:root[data-theme="anime"] {
+  --accent: #e91e63;
+  --accent-hover: #c2185b;
+  --accent-soft: #fce4ec;
+  --accent-text: #ffffff;
+  --bg: #fff5f8;
+  --surface: #ffffff;
+  --surface-2: #fef0f5;
+  --surface-3: #fce4ec;
+  --border: #f3d0dc;
+  --border-strong: #e8b4c6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="anime"] {
+    --accent: #f48fb1;
+    --accent-hover: #f8bbd0;
+    --accent-soft: #3d1526;
+    --accent-text: #0b0208;
+    --bg: #120810;
+    --surface: #1c1018;
+    --surface-2: #261520;
+    --surface-3: #301a28;
+    --text: #f5e0ea;
+    --muted: #c08da0;
+    --faint: #7d4f62;
+    --border: #3a1828;
+    --border-strong: #4e2438;
+  }
+}
+
+/* -- Sexy: always dark, warm reds -- */
+:root[data-theme="sexy"] {
+  --accent: #ff1744;
+  --accent-hover: #ff5252;
+  --accent-soft: #3a0a14;
+  --accent-text: #ffffff;
+  --bg: #080304;
+  --surface: #140a0c;
+  --surface-2: #1e1012;
+  --surface-3: #2a161a;
+  --text: #f5e6e8;
+  --muted: #c09098;
+  --faint: #7d4f58;
+  --border: #3a1a22;
+  --border-strong: #4e2630;
+  --ok: #ff6b8a;
+  --ok-soft: #2a0a14;
+  --warn: #ff9e40;
+  --warn-soft: #2a1a08;
+  --star: #ff6b6b;
+  --danger: #ff5252;
+  --danger-soft: #3a0a0a;
+  --shadow-sm: none;
+  --shadow: 0 1px 3px rgb(0 0 0 / 50%);
+  --shadow-lg: 0 20px 50px -12px rgb(0 0 0 / 70%);
+  color-scheme: dark;
+}
+
+:root[data-theme="sexy"] .avatar {
+  background: linear-gradient(135deg, hsl(var(--hue) 50% 30%), hsl(calc(var(--hue) + 20) 40% 22%));
+}
+
+:root[data-theme="sexy"] button.primary {
+  background: linear-gradient(180deg, #ff4466 0%, #cc1133 100%);
+  box-shadow: 0 4px 16px -4px rgb(255 23 68 / 40%), inset 0 1px 0 rgb(255 255 255 / 15%);
+}
+
+:root[data-theme="sexy"] button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff5577 0%, #dd2244 100%);
+}
+
+:root[data-theme="sexy"] .tooltip {
+  background: #2a1218;
+  color: #f5e0e4;
+}
+
+/* -- Peaceful: soft greens / nature -- */
+:root[data-theme="peaceful"] {
+  --accent: #26a69a;
+  --accent-hover: #00897b;
+  --accent-soft: #e0f2f1;
+  --accent-text: #ffffff;
+  --bg: #f1f8f6;
+  --surface: #ffffff;
+  --surface-2: #e8f5e9;
+  --surface-3: #c8e6c9;
+  --border: #b2dfdb;
+  --border-strong: #80cbc4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="peaceful"] {
+    --accent: #4db6ac;
+    --accent-hover: #80cbc4;
+    --accent-soft: #0a2420;
+    --accent-text: #021210;
+    --bg: #060e0c;
+    --surface: #0c1a16;
+    --surface-2: #12241e;
+    --surface-3: #1a3028;
+    --text: #e0f0ec;
+    --muted: #88b0a8;
+    --faint: #4f756c;
+    --border: #1a3028;
+    --border-strong: #264038;
+  }
+}
+
+/* -- Omoshiroi (fun): bright, playful -- */
+:root[data-theme="fun"] {
+  --accent: #9c27b0;
+  --accent-hover: #7b1fa2;
+  --accent-soft: #f3e5f5;
+  --accent-text: #ffffff;
+  --bg: #fef5ff;
+  --surface: #ffffff;
+  --surface-2: #fce4ec;
+  --surface-3: #f3e5f5;
+  --border: #e1bee7;
+  --border-strong: #ce93d8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="fun"] {
+    --accent: #ce93d8;
+    --accent-hover: #e1bee7;
+    --accent-soft: #2a0a30;
+    --accent-text: #0b020e;
+    --bg: #0e060f;
+    --surface: #1a0e1c;
+    --surface-2: #261528;
+    --surface-3: #321c36;
+    --text: #f0e0f4;
+    --muted: #b088b8;
+    --faint: #6d4576;
+    --border: #321c36;
+    --border-strong: #462a4c;
+  }
+}
+
+/* Theme picker cards */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  text-align: left;
+  white-space: normal;
+  border-radius: 14px;
+}
+
+.theme-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.theme-preview {
+  height: 64px;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+}
+
+.theme-name {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-name small {
+  color: var(--muted);
+  font-weight: 400;
+}

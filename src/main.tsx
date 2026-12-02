@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { applyTheme, getTheme } from './lib/theme';
 import './fonts.css';
 import './styles.css';
+
+applyTheme(getTheme());
 
 // A share link pasted into a tab that already shows KaiPass only changes the #fragment; reload so
 // the link viewer opens.
