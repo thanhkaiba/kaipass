@@ -1,5 +1,5 @@
 /**
- * "Find logos with Claude": lists the items that have no logo, asks Claude which service each one
+ * AI assistant: lists the items that have no logo, asks Claude which service each one
  * belongs to (titles and site names only), and lets the user review the matches before they are
  * saved in the vault.
  */
@@ -16,13 +16,13 @@ type Result = { found: Suggestion[]; namedOnly: { item: Item; name: string }[]; 
 
 export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: () => void }) {
   const toast = useToast();
-  const { data, logos, overrides } = useBrandPrefs();
+  const { data, overrides } = useBrandPrefs();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [skip, setSkip] = useState<Set<string>>(new Set());
   const { vault } = session;
-  if (!data || !logos) return null;
+  if (!data) return null;
 
   const apiKey = vault.getSetting('anthropicKey');
   const model = vault.getSetting('aiModel') || 'claude-opus-5-5';
@@ -89,7 +89,7 @@ export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: 
     <>
       <Setting
         icon="sparkle"
-        title="Tìm logo bằng Claude"
+        title="Trợ lý ảo"
         info="Claude đoán mỗi mục chưa có logo thuộc trang nào. Chỉ gửi tên mục và tên trang, không gửi tài khoản, mật khẩu hay ghi chú. Bạn duyệt trước khi lưu."
         sub={
           <>

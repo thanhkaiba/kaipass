@@ -690,7 +690,6 @@ async function localFlow(browser) {
   check('icon trang web: mặc định không tải gì từ mạng', iconRequests.length === 0 && (await avatarOf('Cửa hàng').textContent()) === 'C');
   await page.getByRole('button', { name: 'Cài đặt' }).click();
   await page.getByRole('button', { name: 'Giao diện' }).click();
-  check('logo: có xem trước trong Cài đặt', (await page.locator('.brand-preview [data-brand]').count()) === 6);
   await page.getByLabel('Tải icon cho các trang khác').selectOption('site');
   await page.getByRole('button', { name: 'Đóng' }).click();
   await avatarOf('Cửa hàng').locator('img[src="https://example.test/apple-touch-icon.png"]').waitFor();
@@ -700,13 +699,7 @@ async function localFlow(browser) {
   await shot(page, '17-logos');
   await page.getByRole('button', { name: 'Cài đặt' }).click();
   await page.getByRole('button', { name: 'Giao diện' }).click();
-  await page.getByRole('switch', { name: 'Logo các trang nổi tiếng' }).click();
   await page.getByLabel('Tải icon cho các trang khác').selectOption('off');
-  await page.getByRole('button', { name: 'Đóng' }).click();
-  check('logo: tắt được, quay về chữ cái', (await avatarOf('GitHub').getAttribute('data-brand')) === null && (await avatarOf('GitHub').textContent()) === 'G' && (await avatarOf('Cửa hàng').textContent()) === 'C');
-  await page.getByRole('button', { name: 'Cài đặt' }).click();
-  await page.getByRole('button', { name: 'Giao diện' }).click();
-  await page.getByRole('switch', { name: 'Logo các trang nổi tiếng' }).click();
   await page.getByRole('button', { name: 'Đóng' }).click();
 
   // ---- find logos with Claude ----
@@ -727,11 +720,11 @@ async function localFlow(browser) {
   };
   await page.getByRole('button', { name: 'Cài đặt' }).click();
   await page.getByRole('button', { name: 'Giao diện' }).click();
-  const missingText = await page.locator('.setting', { hasText: 'Tìm logo bằng Claude' }).textContent();
+  const missingText = await page.locator('.setting', { hasText: 'Trợ lý ảo' }).textContent();
   await page.getByText('Danh sách mục chưa có logo').click();
   const missingList = await page.getByRole('list', { name: 'Mục chưa có logo' }).textContent();
   check('logo Claude: liệt kê mục chưa có logo', /\d+ mục chưa có logo/.test(missingText) && missingList.includes('Ngân hàng của mẹ') && missingList.includes('Cửa hàng') && !missingList.includes('GitHub'));
-  await page.locator('.setting', { hasText: 'Tìm logo bằng Claude' }).getByRole('button', { name: 'Tìm' }).click();
+  await page.locator('.setting', { hasText: 'Trợ lý ảo' }).getByRole('button', { name: 'Tìm' }).click();
   await page.getByLabel('Gán logo ACB cho Ngân hàng của mẹ').waitFor();
   const logoReq = JSON.stringify(claude.requests.at(-1).body);
   check('logo Claude: chỉ gửi tên mục và tên trang, không gửi tài khoản/mật khẩu', logoReq.includes('Ngân hàng của mẹ') && logoReq.includes('shop.example.test') && !logoReq.includes('p@ss-') && !logoReq.includes('user@example.com'));
@@ -745,7 +738,7 @@ async function localFlow(browser) {
   check('logo Claude: áp dụng ngay vào danh sách', (await avatarOf('Ngân hàng của mẹ').getAttribute('data-brand')) === 'acb' && (await avatarOf('Ví điện tử').textContent()) === 'VM');
   await page.getByRole('button', { name: 'Cài đặt' }).click();
   await page.getByRole('button', { name: 'Giao diện' }).click();
-  check('logo Claude: ghi lại số mục đã gán', (await page.locator('.setting', { hasText: 'Tìm logo bằng Claude' }).textContent()).includes('2 mục do Claude gán'));
+  check('logo Claude: ghi lại số mục đã gán', (await page.locator('.setting', { hasText: 'Trợ lý ảo' }).textContent()).includes('2 mục do Claude gán'));
   await page.getByRole('button', { name: 'Gỡ các logo do Claude gán' }).click();
   await page.getByRole('button', { name: 'Đóng' }).click();
   check('logo Claude: gỡ được', (await avatarOf('Ngân hàng của mẹ').getAttribute('data-brand')) === null);

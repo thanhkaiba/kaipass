@@ -255,7 +255,7 @@ export function Settings({
     ...(isExtension ? ([['web', 'puzzle', 'Gợi ý trên web', 'Biểu tượng và thẻ gợi ý trên trang']] as TabDef[]) : []),
     ...(isAndroid ? ([['autofill', 'key', 'Tự điền', 'Điền mật khẩu và OTP vào app, trình duyệt']] as TabDef[]) : []),
     ['ai', 'sparkle', 'Claude AI', 'API key và mô hình'],
-    ['look', 'image', 'Giao diện', 'Logo trang web, bộ icon, màu'],
+    ['look', 'image', 'Giao diện', 'Giao diện, bộ icon, màu'],
     ['device', 'device', 'Thiết bị', 'Xoá dữ liệu trên thiết bị này'],
   ];
   const sectionLabel = tabs.find((t) => t[0] === tab)?.[2] ?? 'Cài đặt';

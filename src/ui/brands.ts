@@ -10,7 +10,6 @@ export { faviconUrls, inkOn, type Brand, type FaviconSource } from '../lib/brand
 
 type Data = BrandData;
 
-const BRANDS_KEY = 'kaipass.brands';
 const FAVICON_KEY = 'kaipass.favicons';
 
 function read(key: string): string | null {
@@ -29,11 +28,10 @@ function write(key: string, value: string): void {
   }
 }
 
-type State = { data: Data | null; logos: boolean; favicons: FaviconSource; overrides: Record<string, LogoOverride> };
+type State = { data: Data | null; favicons: FaviconSource; overrides: Record<string, LogoOverride> };
 let state: State = {
   data: null,
   overrides: {},
-  logos: read(BRANDS_KEY) !== 'off',
   favicons: (['site', 'ddg'] as const).find((v) => v === read(FAVICON_KEY)) ?? 'off',
 };
 const listeners = new Set<() => void>();
@@ -45,11 +43,6 @@ const set = (patch: Partial<State>) => {
 /** Logos the user accepted per item, from the open vault. */
 export function setLogoOverrides(overrides: Record<string, LogoOverride>): void {
   if (JSON.stringify(overrides) !== JSON.stringify(state.overrides)) set({ overrides });
-}
-
-export function setLogos(on: boolean): void {
-  write(BRANDS_KEY, on ? 'on' : 'off');
-  set({ logos: on });
 }
 
 export function setFavicons(source: FaviconSource): void {
@@ -77,10 +70,10 @@ export const loadBrands = (): Promise<Data> =>
 
 void loadBrands().catch(() => {});
 
-/** The logo for an item, or null when logos are off, still loading, or the site is not known. */
+/** The logo for an item, or null when still loading or the site is not known. */
 export function useBrand(title: string, url: string, itemId?: string): ReturnType<typeof brandFor> {
-  const { data, logos, overrides } = useBrandPrefs();
-  if (!data || !logos) return null;
+  const { data, overrides } = useBrandPrefs();
+  if (!data) return null;
   return (itemId && resolveOverride(data, overrides[itemId])) || brandFor(data, title, url);
 }
 
