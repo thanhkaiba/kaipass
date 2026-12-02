@@ -6,7 +6,7 @@ import { Drive, preloadGoogle } from '../lib/drive';
 import { importOnePux, type ImportResult } from '../lib/onepux';
 import { desktopInfo, type DesktopInfo } from '../lib/desktop';
 import { isAndroid, isDesktop, isExtension, isPopup } from '../lib/platform';
-import { autoLockMinutes, setAutoLockMinutes } from '../lib/prefs';
+import { autoLockMinutes, clipClearSeconds, maxSessionHours, reauthEnabled, setAutoLockMinutes, setClipClearSeconds, setMaxSessionHours, setReauthEnabled } from '../lib/prefs';
 import { recoveryEnabled, removeRecovery, resealRecovery, setUpRecovery } from '../lib/recovery';
 const kitLib = () => import('../lib/recoveryKit');
 import { type Session } from '../lib/session';
@@ -35,6 +35,7 @@ export type Tab = 'security' | 'data' | 'web' | 'autofill' | 'ai' | 'look' | 'de
 export function Setting({
   icon,
   on,
+  onToggle,
   title,
   info,
   sub,
@@ -42,6 +43,7 @@ export function Setting({
 }: {
   icon: string;
   on?: boolean;
+  onToggle?: (v: boolean) => void;
   title: string;
   info?: string;
   sub?: ReactNode;
@@ -59,7 +61,7 @@ export function Setting({
         </strong>
         {sub && <div className="small">{sub}</div>}
       </div>
-      {children}
+      {onToggle ? <Switch label={title} checked={!!on} onChange={onToggle} /> : children}
     </div>
   );
 }
@@ -109,6 +111,9 @@ export function Settings({
   const [newPw, setNewPw] = useState('');
   const [confirm, setConfirm] = useState('');
   const [lockMin, setLockMin] = useState(autoLockMinutes);
+  const [clipSec, setClipSec] = useState(clipClearSeconds);
+  const [maxHrs, setMaxHrs] = useState(maxSessionHours);
+  const [reauth, setReauth] = useState(reauthEnabled);
   const [inline, setInline] = useState<InlinePrefs>(defaultInlinePrefs);
   const [bio, setBio] = useState(false);
   const [bioOk, setBioOk] = useState(false);
@@ -454,6 +459,38 @@ export function Settings({
                         <option value={0}>Không</option>
                       </select>
                     </Setting>
+
+                    <Setting icon="clock" title="Phiên tối đa" info="Tự khoá vault sau khoảng thời gian này kể từ lúc mở, dù có đang dùng. 0 là không giới hạn.">
+                      <select
+                        aria-label="Phiên tối đa"
+                        value={maxHrs}
+                        style={{ width: 'auto' }}
+                        onChange={(e) => { const v = Number(e.target.value); setMaxHrs(v); setMaxSessionHours(v); }}
+                      >
+                        <option value={1}>1 giờ</option>
+                        <option value={2}>2 giờ</option>
+                        <option value={4}>4 giờ</option>
+                        <option value={8}>8 giờ</option>
+                        <option value={0}>Không</option>
+                      </select>
+                    </Setting>
+
+                    <Setting icon="copy" title="Xoá clipboard" info="Tự xoá mật khẩu khỏi clipboard sau khoảng thời gian này. Clipboard cũng bị xoá khi vault khoá.">
+                      <select
+                        aria-label="Xoá clipboard"
+                        value={clipSec}
+                        style={{ width: 'auto' }}
+                        onChange={(e) => { const v = Number(e.target.value); setClipSec(v); setClipClearSeconds(v); }}
+                      >
+                        <option value={10}>10 giây</option>
+                        <option value={30}>30 giây</option>
+                        <option value={60}>1 phút</option>
+                        <option value={120}>2 phút</option>
+                        <option value={0}>Không</option>
+                      </select>
+                    </Setting>
+
+                    <Setting icon="lock" title="Xác thực khi xem" on={reauth} onToggle={(v) => { setReauth(v); setReauthEnabled(v); }} info="Yêu cầu nhập lại master password trước khi hiện mật khẩu hoặc mã bí mật. Sau khi xác thực, bạn không cần nhập lại trong 1 phút." />
                   </div>
                 </>
               )}

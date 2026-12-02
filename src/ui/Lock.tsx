@@ -7,6 +7,23 @@ import { Brand, errorText, Icon, SecretInput } from './bits';
 import { ForgotDialog } from './Forgot';
 
 const BIO_WINDOW = new URLSearchParams(location.search).has('bio');
+
+const FAIL_KEY = 'kaipass.failCount';
+const FAIL_TS_KEY = 'kaipass.failTs';
+const MAX_ATTEMPTS = 5;
+
+function failCount(): number { try { return Number(localStorage.getItem(FAIL_KEY)) || 0; } catch { return 0; } }
+function failTs(): number { try { return Number(localStorage.getItem(FAIL_TS_KEY)) || 0; } catch { return 0; } }
+function recordFail(): number {
+  const n = failCount() + 1;
+  try { localStorage.setItem(FAIL_KEY, String(n)); localStorage.setItem(FAIL_TS_KEY, String(Date.now())); } catch {}
+  return n;
+}
+function clearFails(): void { try { localStorage.removeItem(FAIL_KEY); localStorage.removeItem(FAIL_TS_KEY); } catch {} }
+function lockoutSeconds(fails: number): number {
+  if (fails < MAX_ATTEMPTS) return 0;
+  return Math.min(300, Math.pow(2, fails - MAX_ATTEMPTS) * 5);
+}
 /**
  * The window the extension opens for the fingerprint prompt asks once, when it opens. If the vault
  * locks again later while that window is still around, it waits for a click instead of popping the
@@ -35,14 +52,42 @@ export function Lock({
   const [error, setError] = useState('');
   const [bio, setBio] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [fails, setFails] = useState(failCount);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    const secs = lockoutSeconds(fails);
+    if (!secs) return;
+    const elapsed = (Date.now() - failTs()) / 1000;
+    const left = Math.max(0, Math.ceil(secs - elapsed));
+    if (!left) return;
+    setCooldown(left);
+    const id = setInterval(() => setCooldown((c) => { if (c <= 1) { clearInterval(id); return 0; } return c - 1; }), 1000);
+    return () => clearInterval(id);
+  }, [fails]);
 
   const unlockWith = async (password: string) => {
+    if (cooldown > 0) return;
     setBusy(true);
     setError('');
     try {
-      onReady(await Session.unlock(password), password);
+      const session = await Session.unlock(password);
+      clearFails();
+      setFails(0);
+      onReady(session, password);
     } catch (err) {
-      setError(errorText(err));
+      if (err instanceof WrongPasswordError) {
+        const n = recordFail();
+        setFails(n);
+        const wait = lockoutSeconds(n);
+        if (wait) {
+          setError(`Sai ${n} lần. Thử lại sau ${wait} giây.`);
+        } else {
+          setError(`Sai master password (${n}/${MAX_ATTEMPTS} trước khi bị khoá tạm)`);
+        }
+      } else {
+        setError(errorText(err));
+      }
       setBusy(false);
       throw err;
     }
@@ -149,7 +194,7 @@ export function Lock({
             autoFocus={!bio}
             autoComplete="current-password"
           />
-          <button className={`go${bio ? '' : ' primary'}`} disabled={busy || !pw} aria-label="Mở khoá" data-tip="Mở khoá">
+          <button className={`go${bio ? '' : ' primary'}`} disabled={busy || !pw || cooldown > 0} aria-label="Mở khoá" data-tip={cooldown > 0 ? `Chờ ${cooldown}s` : 'Mở khoá'}>
             <Icon name={busy ? 'clock' : 'arrow'} />
           </button>
         </div>

@@ -7,10 +7,10 @@ import { keepPasskey } from './lib/passkeyKeep';
 import { onDesktop } from './lib/desktop';
 import { androidEntries } from './lib/androidIndex';
 import { forcedTabId, isAndroid, isExtension, isPopup } from './lib/platform';
-import { autoLockMinutes } from './lib/prefs';
+import { autoLockMinutes, maxSessionHours } from './lib/prefs';
 import { Session, storedMeta, type Meta } from './lib/session';
 import { parseLink } from './lib/share';
-import { ToastProvider } from './ui/bits';
+import { clearClipboard, ToastProvider } from './ui/bits';
 import { Lock } from './ui/Lock';
 import { Main } from './ui/Main';
 import { ResetPassword } from './ui/Forgot';
@@ -132,10 +132,20 @@ export default function App() {
   const lock = useCallback(
     (session: Session) => {
       session.close();
+      clearClipboard();
       void forget().then(refresh);
     },
     [refresh],
   );
+
+  // Absolute session timeout: lock even if the user is active.
+  useEffect(() => {
+    if (phase.k !== 'open') return;
+    const hours = maxSessionHours();
+    if (!hours) return;
+    const timer = setTimeout(() => lock(phase.session), hours * 3600_000);
+    return () => clearTimeout(timer);
+  }, [phase, lock]);
 
   // Desktop app: the computer locked or went to sleep, or the user chose "Khoá" in the menu.
   useEffect(() => {

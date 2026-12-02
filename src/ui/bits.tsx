@@ -270,7 +270,16 @@ export const useToast = () => useContext(ToastCtx);
 
 // ---- clipboard ----
 
+import { clipClearSeconds } from '../lib/prefs';
+
 let clearTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function clearClipboard(): void {
+  clearTimeout(clearTimer);
+  if (isAndroid) { void native('copy', { text: '', sensitive: false }).catch(() => {}); return; }
+  if (isDesktop) { void desktop('copy', { text: '', sensitive: false }).catch(() => {}); return; }
+  void navigator.clipboard.writeText('').catch(() => {});
+}
 
 export async function copyText(text: string, secret: boolean): Promise<void> {
   // Android marks secrets as sensitive (hidden from the clipboard preview) and clears them itself.
@@ -278,7 +287,7 @@ export async function copyText(text: string, secret: boolean): Promise<void> {
     await native('copy', { text, sensitive: secret });
     return;
   }
-  // The desktop app clears it after 30 seconds even when its window is not in front.
+  // The desktop app clears it after N seconds even when its window is not in front.
   if (isDesktop) {
     await desktop('copy', { text, sensitive: secret });
     return;
@@ -286,8 +295,10 @@ export async function copyText(text: string, secret: boolean): Promise<void> {
   await navigator.clipboard.writeText(text);
   clearTimeout(clearTimer);
   if (secret) {
-    // Best effort: browsers only allow this while the app still has focus.
-    clearTimer = setTimeout(() => void navigator.clipboard.writeText('').catch(() => {}), 30_000);
+    const secs = clipClearSeconds();
+    if (secs > 0) {
+      clearTimer = setTimeout(() => void navigator.clipboard.writeText('').catch(() => {}), secs * 1000);
+    }
   }
 }
 

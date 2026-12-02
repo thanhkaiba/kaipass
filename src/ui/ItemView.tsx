@@ -1,15 +1,56 @@
 import { useRef, useState } from 'react';
 import type { Drive } from '../lib/drive';
 import type { Item, Vault } from '../lib/vault';
+import { reauthEnabled } from '../lib/prefs';
+import { Session } from '../lib/session';
+import { WrongPasswordError } from '../lib/vault';
 import { Attachments } from './Attachments';
-import { Avatar, CopyBtn, formatSize, Icon, IconButton, OtpCode, useToast } from './bits';
+import { Avatar, CopyBtn, formatSize, Icon, IconButton, Modal, OtpCode, SecretInput, useToast } from './bits';
 import { ShareDialog } from './Share';
 import { fieldLabel, TYPE_LABEL } from './types';
 
+let reauthUntil = 0;
+
+function ReauthDialog({ onOk, onClose }: { onOk: () => void; onClose: () => void }) {
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <Modal title="Xác thực lại" icon="lock" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+          const s = await Session.unlock(pw);
+          s.close();
+          reauthUntil = Date.now() + 60_000;
+          onOk();
+        } catch (err) {
+          setError(err instanceof WrongPasswordError ? 'Sai master password' : 'Lỗi');
+          setBusy(false);
+        }
+      }}>
+        <SecretInput label="Master password" value={pw} onChange={setPw} autoFocus autoComplete="current-password" />
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy || !pw}>{busy ? 'Đang kiểm tra…' : 'Xác nhận'}</button>
+      </form>
+    </Modal>
+  );
+}
+
 function Row({ label, value, secret, link }: { label: string; value: string; secret?: boolean; link?: boolean }) {
   const [show, setShow] = useState(false);
+  const [askReauth, setAskReauth] = useState(false);
   if (!value) return null;
   const href = link && /^https?:\/\//i.test(value) ? value : undefined;
+  const toggleShow = () => {
+    if (!show && secret && reauthEnabled() && Date.now() > reauthUntil) {
+      setAskReauth(true);
+      return;
+    }
+    setShow(!show);
+  };
   return (
     <div className="row">
       <div className="row-main">
@@ -24,7 +65,7 @@ function Row({ label, value, secret, link }: { label: string; value: string; sec
             icon={show ? 'eyeOff' : 'eye'}
             label={`${show ? 'Ẩn' : 'Hiện'} ${label}`}
             tip={show ? 'Ẩn' : 'Hiện'}
-            onClick={() => setShow(!show)}
+            onClick={toggleShow}
           />
         )}
         {href && (
@@ -34,6 +75,7 @@ function Row({ label, value, secret, link }: { label: string; value: string; sec
         )}
         <CopyBtn value={value} secret={secret} what={label.toLowerCase()} />
       </div>
+      {askReauth && <ReauthDialog onOk={() => { setAskReauth(false); setShow(true); }} onClose={() => setAskReauth(false)} />}
     </div>
   );
 }
