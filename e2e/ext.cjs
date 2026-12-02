@@ -660,6 +660,35 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     const stored = await ext.evaluate(async () => JSON.stringify(await chrome.storage.local.get()) + JSON.stringify({ ...localStorage }));
     check('master password không bị ghi xuống đĩa', !stored.includes(PW), stored.slice(0, 200));
 
+    // ---- the fingerprint window gets out of the way once it has unlocked ----
+    // (A virtual fingerprint reader stands in for Touch ID / Windows Hello.)
+    const bioPage = await ctx.newPage();
+    await bioPage.setViewportSize({ width: 1100, height: 800 });
+    const bioCdp = await ctx.newCDPSession(bioPage);
+    await bioCdp.send('WebAuthn.enable');
+    await bioCdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+    });
+    await bioPage.goto(`chrome-extension://${EXT_ID}/index.html`);
+    await bioPage.getByLabel('Master password').fill(PW);
+    await bioPage.getByRole('button', { name: 'Mở khoá', exact: true }).click();
+    await bioPage.getByRole('button', { name: 'Cài đặt' }).click();
+    await bioPage.getByRole('switch', { name: 'Vân tay / mật khẩu máy' }).click();
+    await bioPage.getByLabel('Xác nhận master password').fill(PW);
+    await bioPage.getByRole('button', { name: 'Bật', exact: true }).click();
+    await bioPage.getByText('Đã bật mở khoá bằng vân tay').waitFor();
+    await bioPage.getByRole('dialog', { name: 'Cài đặt' }).getByRole('button', { name: 'Đóng' }).click();
+    await bioPage.getByRole('button', { name: 'Khoá' }).first().click();
+    await bioPage.getByLabel('Master password').waitFor();
+    // The same page (it has the fingerprint reader) now plays the window the toolbar popup opens.
+    const closed = bioPage.waitForEvent('close', { timeout: 20000 }).then(() => true, () => false);
+    await bioPage.goto(`chrome-extension://${EXT_ID}/index.html?popup&bio&tab=${tabId}`).catch(() => {});
+    check('cửa sổ vân tay tự đóng ngay sau khi mở khoá', await closed);
+    check('mở khoá bằng vân tay: KaiPass đã mở, trang web có gợi ý ngay', await ext.evaluate(async () => !!(await chrome.storage.session.get('kaipass.unlock'))['kaipass.unlock'] && ((await chrome.storage.session.get('kaipass.fill'))['kaipass.fill'] ?? []).length > 0));
+    await ext.goto(popupUrl);
+    await ext.getByRole('button', { name: 'Khoá' }).first().click();
+    await ext.getByLabel('Master password').waitFor();
+
     // Google Drive from inside the extension. Google's sign-in window cannot be driven from a test,
     // so chrome.identity.launchWebAuthFlow is replaced by a stub that answers like Google would.
     const drive = fakeDrive();

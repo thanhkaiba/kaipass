@@ -12,7 +12,7 @@ import { brandFor, faviconUrls, inkOn, parseOverrides, resolveOverride } from '.
 import { otpFromQrText } from './qr';
 import { buildKit, extractKey } from './recoveryKit';
 import { b64url as pk64, createPasskey, rpIdAllowed, signWithPasskey, unb64url } from './passkey';
-import { Vault, WrongPasswordError } from './vault';
+import { Vault, WrongPasswordError, type ItemDraft } from './vault';
 
 const draft = (over: Partial<Parameters<Vault['upsert']>[0]> = {}) => ({
   type: 'login' as const,
@@ -239,6 +239,51 @@ describe('1pux import', () => {
   it('rejects files that are not 1pux', async () => {
     const v = await Vault.create('pw');
     await expect(importOnePux(v, strToU8('nope'))).rejects.toThrow();
+  });
+});
+
+describe('importing another vault file', () => {
+  const login = (title: string, extra: Partial<ItemDraft> = {}): ItemDraft => ({
+    type: 'login', title, username: 'u', password: `pw-${title}`, url: `https://${title}.example`, notes: '', otp: '', fields: [], tags: [], favorite: false, folderId: '', ...extra,
+  });
+
+  it('brings over items, folders, attachments and passkeys; twice adds nothing', async () => {
+    const other = await Vault.create('other-account-password');
+    const work = other.createFolder('Công việc');
+    const withFile = other.upsert(login('github', { folderId: work, otp: 'otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ', tags: ['dev'], favorite: true, fields: [{ name: 'PIN', value: '1234', secret: true }] }));
+    await other.addAttachment(withFile, 'codes.txt', new Uint8Array([7, 8, 9]).buffer);
+    other.upsert(login('bank', { passkey: { credentialId: 'cred', privateKeyPem: 'pem', rpId: 'bank.example', username: 'u', userHandle: 'h' } }));
+    other.upsert({ ...login('note'), type: 'note', username: '', password: '', url: '', notes: 'secret text' });
+    other.remove(other.upsert(login('thrown-away')));
+    const file = await other.save();
+
+    const mine = await Vault.create('my-password');
+    mine.upsert(login('mine'));
+    // The same login already here is not doubled.
+    mine.upsert(login('bank', { passkey: { credentialId: 'cred', privateKeyPem: 'pem', rpId: 'bank.example', username: 'u', userHandle: 'h' } }));
+
+    expect(await mine.importFrom(file, 'other-account-password')).toEqual({ items: 2, attachments: 1, same: 1 });
+    const items = mine.items().filter((i) => !i.trashed);
+    expect(items.map((i) => i.title).sort()).toEqual(['bank', 'github', 'mine', 'note']);
+    const gh = items.find((i) => i.title === 'github')!;
+    expect(gh).toMatchObject({ folderName: 'Công việc', favorite: true, tags: ['dev'], otp: 'otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ', password: 'pw-github' });
+    expect(gh.fields).toEqual([{ name: 'PIN', value: '1234', secret: true }]);
+    expect([...mine.attachment(gh.id, 'codes.txt')!]).toEqual([7, 8, 9]);
+    expect(items.find((i) => i.title === 'note')).toMatchObject({ type: 'note', notes: 'secret text' });
+
+    expect(await mine.importFrom(file, 'other-account-password')).toEqual({ items: 0, attachments: 0, same: 3 });
+    expect(mine.folders().filter((f) => f.name === 'Công việc')).toHaveLength(1);
+    // Still opens with its own password, and the imported items are in the saved file.
+    const reopened = await Vault.open(await mine.save(), 'my-password');
+    expect(reopened.items().filter((i) => !i.trashed)).toHaveLength(4);
+  });
+
+  it('needs the other file\'s own password', async () => {
+    const other = await Vault.create('theirs');
+    other.upsert(login('x'));
+    const mine = await Vault.create('mine');
+    await expect(mine.importFrom(await other.save(), 'mine')).rejects.toBeInstanceOf(WrongPasswordError);
+    expect(mine.items()).toHaveLength(0);
   });
 });
 

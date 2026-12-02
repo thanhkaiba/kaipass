@@ -381,7 +381,34 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
  */
 const inFlight = new Map<number, Promise<unknown>>();
 
+/**
+ * The fingerprint prompt cannot run in the toolbar popup (the system dialog takes focus and the
+ * popup closes), so it runs in a window of its own. That window closes as soon as the vault is
+ * unlocked and asks for the popup back, so the user ends up where they started, unlocked.
+ */
+async function reopenPopup(tabId?: number): Promise<void> {
+  // Let the fingerprint window finish closing; the popup needs the browser window in front.
+  await new Promise((r) => setTimeout(r, 250));
+  try {
+    const tab = tabId !== undefined ? await chrome.tabs.get(tabId) : undefined;
+    if (tab?.windowId !== undefined) {
+      await chrome.windows.update(tab.windowId, { focused: true });
+      await chrome.action.openPopup({ windowId: tab.windowId });
+    } else {
+      await chrome.action.openPopup();
+    }
+  } catch {
+    // Older Chrome, or the window is gone: the vault is unlocked, the toolbar icon opens it.
+  }
+}
+
 chrome.runtime.onMessage.addListener((req: Request, sender, reply) => {
+  if (req.type === 'reopenPopup') {
+    // Only KaiPass's own pages may ask.
+    if (sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) void reopenPopup(req.tabId);
+    reply(undefined);
+    return false;
+  }
   const tabId = sender.tab?.id;
   let work: Promise<unknown>;
   if (req.type === 'pendingSave' && tabId !== undefined && inFlight.has(tabId)) {

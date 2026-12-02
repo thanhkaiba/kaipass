@@ -10,6 +10,7 @@ import { autoLockMinutes, setAutoLockMinutes } from '../lib/prefs';
 import { recoveryEnabled, removeRecovery, resealRecovery, setUpRecovery } from '../lib/recovery';
 const kitLib = () => import('../lib/recoveryKit');
 import { type Session } from '../lib/session';
+import type { KdbxImport } from '../lib/vault';
 import {
   CopyBtn,
   downloadBytes,
@@ -99,6 +100,9 @@ export function Settings({
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [imported, setImported] = useState<ImportResult | null>(null);
+  /** Another vault file being imported: chosen, waiting for its master password. */
+  const [kdbxFile, setKdbxFile] = useState<File | null>(null);
+  const [merged, setMerged] = useState<KdbxImport | null>(null);
   const [clientId, setClientId] = useState(savedClientId);
   const [changing, setChanging] = useState(false);
   const [oldPw, setOldPw] = useState('');
@@ -115,6 +119,7 @@ export function Settings({
   /** Whether Chrome's own password manager still offers to save passwords (undefined: unknown). */
   const [chromeSaves, setChromeSaves] = useState<boolean | undefined>();
   const pux = useRef<HTMLInputElement>(null);
+  const kdbx = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void bioSupported().then(setBioOk);
@@ -550,6 +555,41 @@ export function Settings({
                       </div>
                     )}
 
+                    <Setting
+                      icon="upload"
+                      title="Nhập từ file KaiPass / KeePass"
+                      info="Gộp các mục của một file .kdbx khác vào vault này, ví dụ vault của một tài khoản Google khác: ở tài khoản đó vào Cài đặt → Dữ liệu → Tải .kdbx, rồi chọn file ở đây và nhập master password của file đó. Mục đã có sẵn giống hệt thì không nhập lại."
+                    >
+                      <input
+                        ref={kdbx}
+                        type="file"
+                        accept=".kdbx"
+                        aria-label="File vault khác"
+                        className="sr-only"
+                        disabled={!!busy}
+                        onChange={(e) => {
+                          setKdbxFile(e.target.files?.[0] ?? null);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button type="button" onClick={() => kdbx.current?.click()} disabled={!!busy}>
+                        Chọn file .kdbx
+                      </button>
+                    </Setting>
+                    {merged && (
+                      <div className="setting-panel">
+                        <div className="ok" role="status">
+                          <Icon name="check" />
+                          <span>
+                            {merged.items > 0
+                              ? `Đã nhập ${merged.items} mục${merged.attachments > 0 ? ` và ${merged.attachments} file đính kèm` : ''}.`
+                              : 'Không có mục mới để nhập.'}
+                            {merged.same > 0 && ` ${merged.same} mục đã có sẵn nên không nhập lại.`}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     <Setting icon="download" title="Sao lưu" info="File .kdbx vẫn được mã hoá bằng master password, mở được bằng KeePassXC, KeePassium, KeePassDX.">
                       <button type="button" onClick={() => void exportFile()} disabled={!!busy} aria-label="Tải file .kdbx">
                         Tải .kdbx
@@ -648,6 +688,21 @@ export function Settings({
         </div>
       </div>
 
+      {kdbxFile && (
+        <PasswordPrompt
+          title={`Nhập từ ${kdbxFile.name}`}
+          icon="upload"
+          action="Nhập"
+          label="Master password của file này"
+          onClose={() => setKdbxFile(null)}
+          check={async (pw) => {
+            const result = await vault.importFrom(await kdbxFile.arrayBuffer(), pw);
+            if (result.items > 0) await session.commit();
+            setMerged(result);
+            setKdbxFile(null);
+          }}
+        />
+      )}
       {prompt === 'bio' && (
         <PasswordPrompt
           title="Bật vân tay / mật khẩu máy"

@@ -220,7 +220,42 @@ async function localFlow(browser) {
   if (shots) await backup.saveAs(join(shots, 'backup.kdbx'));
   const inBackup = await titlesIn(readFileSync(await backup.path()));
   check('file .kdbx tải về mở được bằng thư viện KeePass', inBackup.join() === ['GitHub', 'Recovery key', 'Từ 1Password', 'Visa VCB'].sort().join(), inBackup.join());
+
+  // Another account's vault file (its own master password) is folded into this one.
+  const cred2 = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('mat-khau-tai-khoan-khac'));
+  const otherDb = kdbxweb.Kdbx.create(cred2, 'Tài khoản khác');
+  const otherGroup = otherDb.createGroup(otherDb.getDefaultGroup(), 'Việc riêng');
+  const otherEntry = otherDb.createEntry(otherGroup);
+  otherEntry.fields.set('Title', 'Từ tài khoản khác');
+  otherEntry.fields.set('UserName', 'bob');
+  otherEntry.fields.set('Password', kdbxweb.ProtectedValue.fromString('pw-khac'));
+  otherEntry.fields.set('URL', 'https://khac.example');
+  const otherFile = join(dir, 'tai-khoan-khac.kdbx');
+  writeFileSync(otherFile, Buffer.from(await otherDb.save()));
+  await page.getByLabel('File vault khác').setInputFiles(otherFile);
+  const ask = page.getByRole('dialog', { name: /Nhập từ tai-khoan-khac\.kdbx/ });
+  await ask.getByLabel('Master password của file này').fill(PW);
+  await ask.getByRole('button', { name: 'Nhập', exact: true }).click();
+  await ask.getByRole('alert').waitFor();
+  check('nhập file .kdbx khác: sai mật khẩu của file đó thì báo lỗi, không nhập gì', (await ask.getByRole('alert').textContent()).length > 0);
+  await ask.getByLabel('Master password của file này').fill('mat-khau-tai-khoan-khac');
+  await ask.getByRole('button', { name: 'Nhập', exact: true }).click();
+  await page.getByText('Đã nhập 1 mục.').waitFor();
+  check('nhập vault của tài khoản khác bằng master password của nó', true);
+  await page.getByLabel('File vault khác').setInputFiles(otherFile);
+  await ask.getByLabel('Master password của file này').fill('mat-khau-tai-khoan-khac');
+  await ask.getByRole('button', { name: 'Nhập', exact: true }).click();
+  await page.getByText('1 mục đã có sẵn nên không nhập lại').waitFor();
+  check('nhập lại cùng file: không tạo mục trùng', (await page.getByText('Không có mục mới để nhập').count()) === 1);
   await page.getByRole('button', { name: 'Đóng' }).click();
+  await page.getByRole('button', { name: 'Từ tài khoản khác' }).click();
+  check('mục nhập về giữ thư mục và mật khẩu', (await page.locator('.detail-meta').textContent()).includes('Việc riêng') && (await page.locator('.detail').textContent()).includes('bob'));
+  // Gone for good, so the rest of the run sees the vault it expects.
+  await page.getByRole('button', { name: 'Chuyển vào thùng rác' }).click();
+  await page.getByRole('button', { name: /Thùng rác/ }).click();
+  await page.getByRole('button', { name: 'Từ tài khoản khác' }).click();
+  await page.getByRole('button', { name: 'Xoá hẳn' }).click();
+  await page.getByRole('button', { name: /Tất cả/ }).click();
 
   await page.getByRole('button', { name: 'Từ 1Password' }).click();
   check('OTP nhập từ 1Password chạy được', (await otpText(page)).length === 6);

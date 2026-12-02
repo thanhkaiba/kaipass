@@ -124,6 +124,8 @@ export type Request =
   /** Make a passkey for this site and keep it in the vault. */
   | { type: 'pkCreate'; rpId: string; rpName: string; user: { id: string; name: string; displayName: string }; challenge: string; exclude: string[] }
   | { type: 'open' }
+  /** From KaiPass's own fingerprint window, once it has unlocked: show the toolbar popup again for that tab. */
+  | { type: 'reopenPopup'; tabId?: number }
   | { type: 'sawUsername'; username: string }
   | { type: 'captured'; username: string; password: string }
   | { type: 'pendingSave' }

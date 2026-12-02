@@ -58,6 +58,8 @@ export function Lock({
           `index.html?popup&bio${new URLSearchParams(location.search).has('unlock') ? '&unlock' : ''}${forcedTabId !== undefined ? `&tab=${forcedTabId}` : await activeTabParam()}`,
         ),
         type: 'popup',
+        // Asked for explicitly: a browser in full screen otherwise opens this as a full-screen page.
+        state: 'normal',
         width: 420,
         height: 640,
         focused: true,

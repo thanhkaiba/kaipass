@@ -6,7 +6,7 @@ import { native, onNative, type NewPasskey } from './lib/android';
 import { keepPasskey } from './lib/passkeyKeep';
 import { onDesktop } from './lib/desktop';
 import { androidEntries } from './lib/androidIndex';
-import { isAndroid, isExtension, isPopup } from './lib/platform';
+import { forcedTabId, isAndroid, isExtension, isPopup } from './lib/platform';
 import { autoLockMinutes } from './lib/prefs';
 import { Session, storedMeta, type Meta } from './lib/session';
 import { parseLink } from './lib/share';
@@ -34,16 +34,22 @@ if (isPopup && /[?&](tab|bio)\b/.test(location.search)) document.documentElement
 /** This window was opened only to unlock the vault for a page (see the background worker's 'open'). */
 const UNLOCK_ONLY = isPopup && new URLSearchParams(location.search).has('unlock');
 
+/** The window the toolbar popup opens to ask for the fingerprint (see Lock.tsx). */
+const BIO_WINDOW = isPopup && new URLSearchParams(location.search).has('bio');
+
 export default function App() {
   const [phase, setPhase] = useState<Phase>({ k: 'loading' });
 
   /** `password` is given when the user has just typed it, so the extension can stay unlocked. */
   const open = useCallback((session: Session, password?: string) => {
-    if (password && UNLOCK_ONLY) {
+    if (password && (UNLOCK_ONLY || BIO_WINDOW)) {
       // Opened from a web page's "KaiPass is locked": unlock, hand the logins to the page, and get
       // out of the way so the user is back on the form they were filling.
+      // The fingerprint window does the same, and asks for the toolbar popup back, now unlocked:
+      // it was only ever there to host the system's fingerprint dialog.
       void remember(password, autoLockMinutes())
         .then(() => writeFillIndex(session.vault))
+        .then(() => (UNLOCK_ONLY ? undefined : chrome.runtime.sendMessage({ type: 'reopenPopup', tabId: forcedTabId }).catch(() => {})))
         .then(() => window.close());
       setPhase({ k: 'open', session });
       return;

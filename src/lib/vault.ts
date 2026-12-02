@@ -48,6 +48,14 @@ export interface Folder {
   depth: number;
 }
 
+/** What importing another vault file added. */
+export interface KdbxImport {
+  items: number;
+  attachments: number;
+  /** Items the vault already had, identical, and so were not added again. */
+  same: number;
+}
+
 export class WrongPasswordError extends Error {
   constructor() {
     super('Sai master password');
@@ -370,6 +378,42 @@ export class Vault {
     e.pushHistory();
     e.binaries.set(name, await this.db.createBinary(data));
     e.times.update();
+  }
+
+  /**
+   * Copies the items of another vault file into this one: another account's KaiPass vault, or
+   * any KeePass file. Items this vault already holds, identical, are left alone, so importing the
+   * same file twice adds nothing. The other file's bin and settings are not brought over.
+   */
+  async importFrom(bytes: ArrayBuffer, password: string): Promise<KdbxImport> {
+    const other = await Vault.open(bytes, password);
+    const key = (i: ItemDraft) => JSON.stringify([i.type, i.title, i.username, i.password, i.url, i.otp, i.notes, i.passkey?.credentialId ?? '']);
+    const have = new Set(this.items().filter((i) => !i.trashed).map(key));
+    const folderByName = new Map<string, string>();
+    for (const f of this.folders()) if (!folderByName.has(f.name)) folderByName.set(f.name, f.id);
+    const result: KdbxImport = { items: 0, attachments: 0, same: 0 };
+    for (const item of other.items()) {
+      if (item.trashed) continue;
+      if (have.has(key(item))) {
+        result.same++;
+        continue;
+      }
+      let folderId = '';
+      if (item.folderName) {
+        folderId = folderByName.get(item.folderName) ?? this.createFolder(item.folderName);
+        folderByName.set(item.folderName, folderId);
+      }
+      const id = this.upsert({ ...item, id: undefined, folderId });
+      for (const a of item.attachments) {
+        const data = other.attachment(item.id, a.name);
+        if (!data) continue;
+        await this.addAttachment(id, a.name, data.slice().buffer);
+        result.attachments++;
+      }
+      have.add(key(item));
+      result.items++;
+    }
+    return result;
   }
 
   attachment(id: string, name: string): Uint8Array | undefined {

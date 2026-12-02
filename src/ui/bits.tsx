@@ -442,6 +442,7 @@ export function PasswordPrompt({
   title,
   icon,
   action,
+  label = 'Xác nhận master password',
   check,
   onDone,
   onClose,
@@ -449,6 +450,8 @@ export function PasswordPrompt({
   title: string;
   icon?: string;
   action: string;
+  /** What the password box asks for, when it is not this vault's own master password. */
+  label?: string;
   /** Throws with a message when the password is wrong or the work fails. */
   check: (password: string) => Promise<void>;
   onDone?: () => void;
@@ -474,7 +477,7 @@ export function PasswordPrompt({
           }
         }}
       >
-        <SecretInput label="Xác nhận master password" value={pw} onChange={setPw} autoFocus autoComplete="current-password" />
+        <SecretInput label={label} value={pw} onChange={setPw} autoFocus autoComplete="current-password" />
         {error && (
           <p className="error" role="alert">
             {error}

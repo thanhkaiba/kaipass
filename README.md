@@ -13,6 +13,7 @@ bạn. Không có server, không có phí hằng tháng.
 - Passkey: extension trình duyệt và app Android (Android 14+) lưu passkey vào vault và dùng nó để
   đăng nhập, kể cả khi quét mã QR bằng điện thoại để đăng nhập trên máy khác. Lưu theo định dạng của
   KeePassXC, nên KeePassXC cũng dùng được.
+- Gộp vault của tài khoản khác hoặc file KeePass (`.kdbx`) vào vault đang dùng.
 - Nhập dữ liệu từ 1Password (file `.1pux`), gồm cả OTP, trường tuỳ chỉnh và file đính kèm.
 - Đồng bộ qua Google Drive, tự gộp khi hai thiết bị cùng sửa. Mất mạng vẫn xem và sửa được.
 - Có app riêng cho macOS, Windows, Linux và Android (APK, tự điền mật khẩu và OTP vào mọi app
@@ -331,7 +332,9 @@ thoại, hoặc mật khẩu / PIN của máy.
   Android). Nếu không hỗ trợ, KaiPass báo khi bạn bấm Bật.
 - Đổi master password sẽ tắt tính năng này; bật lại sau khi đổi.
 - Trong cửa sổ nhỏ của extension, bước vân tay mở ra một cửa sổ riêng (hộp vân tay của máy sẽ làm cửa
-  sổ nhỏ tự đóng). Bật tính năng này thì làm trong tab (nút **Bật trong tab**).
+  sổ nhỏ tự đóng). Mở khoá xong, cửa sổ riêng đó tự đóng và cửa sổ nhỏ của KaiPass mở lại, đã mở
+  khoá. (Chrome cũ không tự mở lại được: bấm biểu tượng KaiPass.) Bật tính năng này thì làm trong tab
+  (nút **Bật trong tab**).
 
 ### Khoá khôi phục
 
@@ -408,6 +411,19 @@ Với OTP, nhờ người gửi kèm chuỗi `otpauth://`.
 
 Khi người khác chia sẻ một mục từ 1Password kèm OTP, hãy nhờ họ gửi chuỗi `otpauth://…` (trong
 1Password: Edit mục đó, copy nội dung ô one-time password), rồi dán vào ô "Mã bí mật OTP".
+
+## Gộp vault của tài khoản khác (hoặc file KeePass)
+
+1. Ở vault nguồn (ví dụ KaiPass đang dùng tài khoản Google khác): **Cài đặt → Dữ liệu → Sao lưu → Tải
+   .kdbx**. File vẫn được mã hoá bằng master password của vault đó.
+2. Ở vault đích: **Cài đặt → Dữ liệu → Nhập từ file KaiPass / KeePass**, chọn file, nhập **master
+   password của file đó** (không phải của vault đang mở).
+3. Mọi mục được chép sang, kèm thư mục, nhãn, OTP, passkey, trường tuỳ chỉnh và file đính kèm. Mục đã
+   có sẵn giống hệt thì bỏ qua, nên nhập lại cùng file không tạo trùng. Thùng rác và cài đặt của vault
+   nguồn không được chép.
+
+File `.kdbx` của KeePassXC, KeePassDX… cũng nhập được theo cách này, miễn là nó khoá bằng mật khẩu
+(chưa hỗ trợ file khoá kèm theo).
 
 ## Phát triển
 
