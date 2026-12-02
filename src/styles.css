@@ -3215,82 +3215,93 @@ html[data-theme]:not([data-theme="minimal"]) .toast {
   -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
-/* -- Anime: pink / sakura -- */
-:root[data-theme="anime"] {
-  --accent: #e91e63;
-  --accent-hover: #c2185b;
-  --accent-soft: #fce4ec;
+/* -- Anime Sexy: always dark, hot pink / anime vibes -- */
+:root[data-theme="anime-sexy"] {
+  --accent: #ff4081;
+  --accent-hover: #ff80ab;
+  --accent-soft: #3a0a20;
   --accent-text: #ffffff;
-  --bg: #fff5f8;
-  --surface: #ffffff;
-  --surface-2: #fef0f5;
-  --surface-3: #fce4ec;
-  --border: #f3d0dc;
-  --border-strong: #e8b4c6;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="anime"] {
-    --accent: #f48fb1;
-    --accent-hover: #f8bbd0;
-    --accent-soft: #3d1526;
-    --accent-text: #0b0208;
-    --bg: #120810;
-    --surface: #1c1018;
-    --surface-2: #261520;
-    --surface-3: #301a28;
-    --text: #f5e0ea;
-    --muted: #c08da0;
-    --faint: #7d4f62;
-    --border: #3a1828;
-    --border-strong: #4e2438;
-  }
-}
-
-/* -- Sexy: always dark, warm reds -- */
-:root[data-theme="sexy"] {
-  --accent: #ff1744;
-  --accent-hover: #ff5252;
-  --accent-soft: #3a0a14;
-  --accent-text: #ffffff;
-  --bg: #080304;
-  --surface: #140a0c;
-  --surface-2: #1e1012;
-  --surface-3: #2a161a;
-  --text: #f5e6e8;
-  --muted: #c09098;
-  --faint: #7d4f58;
-  --border: #3a1a22;
-  --border-strong: #4e2630;
-  --ok: #ff6b8a;
-  --ok-soft: #2a0a14;
-  --warn: #ff9e40;
-  --warn-soft: #2a1a08;
-  --star: #ff6b6b;
-  --danger: #ff5252;
-  --danger-soft: #3a0a0a;
+  --bg: #0a0410;
+  --surface: #160a1c;
+  --surface-2: #201226;
+  --surface-3: #2c1a32;
+  --text: #f5e0f0;
+  --muted: #c08aae;
+  --faint: #7d4f6a;
+  --border: #3a1830;
+  --border-strong: #4e2444;
+  --ok: #ff6bb5;
+  --ok-soft: #2a0a1e;
+  --warn: #ffab40;
+  --warn-soft: #2a1a0a;
+  --star: #ff6baa;
+  --danger: #ff5277;
+  --danger-soft: #3a0a14;
   --shadow-sm: none;
-  --shadow: 0 1px 3px rgb(0 0 0 / 50%);
+  --shadow: 0 1px 4px rgb(0 0 0 / 50%);
   --shadow-lg: 0 20px 50px -12px rgb(0 0 0 / 70%);
   color-scheme: dark;
 }
 
-:root[data-theme="sexy"] .avatar {
-  background: linear-gradient(135deg, hsl(var(--hue) 50% 30%), hsl(calc(var(--hue) + 20) 40% 22%));
+:root[data-theme="anime-sexy"] .avatar {
+  background: linear-gradient(135deg, hsl(var(--hue) 60% 30%), hsl(calc(var(--hue) + 30) 50% 22%));
 }
 
-:root[data-theme="sexy"] button.primary {
-  background: linear-gradient(180deg, #ff4466 0%, #cc1133 100%);
-  box-shadow: 0 4px 16px -4px rgb(255 23 68 / 40%), inset 0 1px 0 rgb(255 255 255 / 15%);
+:root[data-theme="anime-sexy"] button {
+  border-radius: 20px;
 }
 
-:root[data-theme="sexy"] button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ff5577 0%, #dd2244 100%);
+:root[data-theme="anime-sexy"] button.primary {
+  background: linear-gradient(135deg, #ff4081 0%, #e040fb 50%, #7c4dff 100%);
+  box-shadow: 0 4px 20px -4px rgb(255 64 129 / 50%), inset 0 1px 0 rgb(255 255 255 / 20%);
+  border-radius: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
 }
 
-:root[data-theme="sexy"] .tooltip {
-  background: #2a1218;
-  color: #f5e0e4;
+:root[data-theme="anime-sexy"] button.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ff80ab 0%, #ea80fc 50%, #b388ff 100%);
+  box-shadow: 0 6px 24px -4px rgb(255 64 129 / 60%), inset 0 1px 0 rgb(255 255 255 / 25%);
+}
+
+:root[data-theme="anime-sexy"] .tooltip {
+  background: #2a1228;
+  color: #f5e0ee;
+}
+
+:root[data-theme="anime-sexy"] input,
+:root[data-theme="anime-sexy"] select,
+:root[data-theme="anime-sexy"] textarea {
+  border-radius: 14px;
+  border-color: #4e2444;
+}
+
+:root[data-theme="anime-sexy"] input:focus,
+:root[data-theme="anime-sexy"] select:focus,
+:root[data-theme="anime-sexy"] textarea:focus {
+  border-color: #ff4081;
+  box-shadow: 0 0 0 3px rgb(255 64 129 / 25%);
+}
+
+:root[data-theme="anime-sexy"] .sidebar nav button[aria-current='page']::before {
+  background: linear-gradient(180deg, #ff4081, #e040fb);
+}
+
+:root[data-theme="anime-sexy"] .pack,
+:root[data-theme="anime-sexy"] .theme-card {
+  border-radius: 18px;
+}
+
+:root[data-theme="anime-sexy"] .swatch {
+  box-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+}
+
+:root[data-theme="anime-sexy"] h2, :root[data-theme="anime-sexy"] h3 {
+  background: linear-gradient(90deg, #ff4081, #e040fb, #7c4dff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 /* -- Peaceful: soft greens / nature -- */

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type ThemeId = 'minimal' | 'anime' | 'sexy' | 'peaceful' | 'fun';
+export type ThemeId = 'minimal' | 'anime-sexy' | 'peaceful' | 'fun';
 
 export interface ThemeDef {
   id: ThemeId;
@@ -19,18 +19,11 @@ export const THEMES: ThemeDef[] = [
     preview: 'linear-gradient(135deg, #e8edf5 0%, #f4f6fb 100%)',
   },
   {
-    id: 'anime',
-    label: 'Anime',
-    note: 'Hoa anh đào, sắc hồng tím',
-    bg: 'https://images.unsplash.com/photo-1520519860237-19345a870618?auto=format&fit=crop&w=1920&q=80',
-    preview: 'linear-gradient(135deg, #fce4ec 0%, #f3e5f5 100%)',
-  },
-  {
-    id: 'sexy',
-    label: 'Sexy',
-    note: 'Tối, nóng bỏng, quyến rũ',
-    bg: 'https://images.unsplash.com/photo-1708533548050-16703eff12ec?auto=format&fit=crop&w=1920&q=80',
-    preview: 'linear-gradient(135deg, #1a0a0a 0%, #4a1020 100%)',
+    id: 'anime-sexy',
+    label: 'Anime Sexy',
+    note: 'Nóng bỏng, phong cách anime',
+    bg: 'https://w.wallhaven.cc/full/yj/wallhaven-yjzzlk.jpg',
+    preview: 'linear-gradient(135deg, #2d1b3d 0%, #e91e63 100%)',
   },
   {
     id: 'peaceful',
