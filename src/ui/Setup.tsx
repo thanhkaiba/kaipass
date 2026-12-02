@@ -169,7 +169,7 @@ export function Setup({
       if (!id) return setError('Cần nhập Google OAuth Client ID');
       void run(async () => {
         const drive = new Drive(id);
-        await drive.signIn();
+        await drive.signIn({ choose: true });
         rememberClientId(id);
         const remote = await drive.find(FILE_NAME);
         if (remote) go({ k: 'drive-existing', drive, remote, bytes: await drive.download(remote.id) });

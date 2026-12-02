@@ -126,7 +126,9 @@ function signIn({ clientId, clientSecret, open, endpoints, timeoutMs = 5 * 60_00
         code_challenge_method: 'S256',
         state,
         access_type: 'offline',
-        prompt: 'consent',
+        // The desktop app signs in rarely (it keeps a refresh token), so always let the user pick
+        // the account rather than taking whichever one the browser is signed in to.
+        prompt: 'select_account consent',
       });
       Promise.resolve(open(`${endpoints.auth}?${query}`)).catch((e) => finish(reject, e));
     });

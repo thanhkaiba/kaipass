@@ -687,6 +687,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ext.getByTestId('suggestions').waitFor();
     const flow = (await ext.evaluate(() => window.__flows))[0];
     check('extension xin đúng quyền drive.file qua địa chỉ redirect của nó', flow.interactive === true && flow.scope.endsWith('/auth/drive.file') && flow.redirect === `https://${EXT_ID}.chromiumapp.org/`, JSON.stringify(flow));
+    check('lần đầu kết nối Drive: Google cho chọn tài khoản', flow.prompt === 'select_account', JSON.stringify(flow));
     check('extension tạo vault trên Drive', drive.state.rev === 1 && drive.state.file.length > 500);
 
     // When Google's token has expired the extension renews it without asking.

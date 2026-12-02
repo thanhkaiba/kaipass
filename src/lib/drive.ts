@@ -79,9 +79,14 @@ export class Drive {
     await memory.set(TOKEN_KEY, { clientId: this.clientId, token, exp: Date.now() + expiresIn * 1000 });
   }
 
-  /** Opens Google's consent window. On the web this must be called from a click handler. */
-  async signIn(): Promise<void> {
-    if (isExtension) return this.extensionSignIn(true);
+  /**
+   * Opens Google's consent window. On the web this must be called from a click handler.
+   * `choose` makes Google show its account list even when only one account is signed in: for the
+   * first connection, where the user decides which Drive the vault lives on. Signing in again
+   * later (an expired session) leaves it off so the same account comes straight back.
+   */
+  async signIn(opts: { choose?: boolean } = {}): Promise<void> {
+    if (isExtension) return this.extensionSignIn(true, opts.choose);
     if (isAndroid) return this.androidSignIn(true);
     if (isDesktop) return this.desktopSignIn(true);
     await preloadGoogle();
@@ -89,7 +94,7 @@ export class Drive {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
         scope: SCOPE,
-        prompt: '',
+        prompt: opts.choose ? 'select_account' : '',
         callback: (res: any) => {
           if (res.error) return reject(new Error(res.error_description || res.error));
           if (!google.accounts.oauth2.hasGrantedAllScopes(res, SCOPE)) {
@@ -157,7 +162,7 @@ export class Drive {
     return isExtension ? chrome.identity.getRedirectURL() : '';
   }
 
-  private async extensionSignIn(interactive: boolean): Promise<void> {
+  private async extensionSignIn(interactive: boolean, choose = false): Promise<void> {
     const state = crypto.randomUUID();
     const query = new URLSearchParams({
       client_id: this.clientId,
@@ -167,6 +172,7 @@ export class Drive {
       state,
     });
     if (!interactive) query.set('prompt', 'none');
+    else if (choose) query.set('prompt', 'select_account');
     let back: string | undefined;
     try {
       back = await chrome.identity.launchWebAuthFlow({ url: `${AUTH_URL}?${query}`, interactive });

@@ -180,7 +180,7 @@ export function Settings({
     if (!id) return setError('Cần nhập Google OAuth Client ID');
     void run('drive', async () => {
       const drive = new Drive(id);
-      await drive.signIn();
+      await drive.signIn({ choose: true });
       rememberClientId(id);
       const next = await session.moveToDrive(drive);
       toast('Đã chuyển vault lên Google Drive');
