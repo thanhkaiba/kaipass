@@ -51,7 +51,7 @@ declare const __KAIPASS_TEST__: boolean;
   const NEW_WORDS = /new|moi($|[^a-z])|create|choose/;
   const CONFIRM_WORDS = /confirm|repeat|retype|again|verify|re-?enter|nhap.?lai|xac.?nhan|pass(word)?.?2/;
   const CURRENT_WORDS = /current|old|existing|hien.?tai|(^|[^a-z])cu($|[^a-z])/;
-  const SIGNUP_WORDS = /sign.?up|register|registration|create.?account|new.?account|join|dang.?ky|tao.?tai.?khoan|reset.?pass|change.?pass|doi.?mat.?khau|dat.?lai/;
+  const SIGNUP_WORDS = /sign.?up|register|create.?account|new.?account|join|dang.?ky|tao.?tai.?khoan|reset.{0,20}pass|change.{0,20}pass|update.{0,20}pass|new.{0,20}pass|forgot.{0,20}pass|set.{0,20}pass|pass(word)?.{0,20}(reset|change|update|set|moi|doi)|doi.?mat.?khau|dat.?lai/;
 
   /** Whether a form with a single password box is for making an account or a new password. */
   function looksLikeSignup(el: HTMLInputElement): boolean {
@@ -59,7 +59,18 @@ declare const __KAIPASS_TEST__: boolean;
     const labels = form
       ? Array.from(form.querySelectorAll<HTMLElement>('button, input[type=submit], [role=button]')).map((b) => `${b.textContent ?? ''} ${(b as HTMLInputElement).value ?? ''}`)
       : [];
-    return SIGNUP_WORDS.test(fold([form?.getAttribute('action') ?? '', form?.id ?? '', form?.className ?? '', form?.getAttribute('name') ?? '', location.pathname, ...labels].join(' ')));
+    if (!form) {
+      let box: HTMLElement | null = el.parentElement;
+      for (let d = 0; box && d < 6; d++, box = box.parentElement) {
+        const btns = box.querySelectorAll<HTMLElement>('button, input[type=submit], [role=button]');
+        if (btns.length) {
+          for (const b of btns) labels.push(`${b.textContent ?? ''} ${(b as HTMLInputElement).value ?? ''}`);
+          break;
+        }
+      }
+    }
+    const pageCtx = `${document.title} ${(document.querySelector('h1, h2') as HTMLElement)?.textContent ?? ''}`;
+    return SIGNUP_WORDS.test(fold([form?.getAttribute('action') ?? '', form?.id ?? '', form?.className ?? '', form?.getAttribute('name') ?? '', location.pathname, ...labels, pageCtx].join(' ')));
   }
 
   /**
