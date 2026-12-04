@@ -31,7 +31,15 @@ export interface ItemDraft {
   folderId: string;
   /** A passkey for the item's site, when one was saved. */
   passkey?: Passkey;
+  /**
+   * Where the item is offered for filling: 'site' (default) on any address of the same site,
+   * 'host' only on exactly the saved host names, 'never' not at all.
+   */
+  match?: UrlMatch;
 }
+
+export type UrlMatch = 'site' | 'host' | 'never';
+const MATCH_KEY = 'kaipass.match';
 
 export interface Item extends ItemDraft {
   id: string;
@@ -46,6 +54,17 @@ export interface Folder {
   id: string;
   name: string;
   depth: number;
+}
+
+/** An earlier version of an item (see Vault.history). */
+export interface ItemVersion {
+  index: number;
+  modified: number;
+  title: string;
+  username: string;
+  password: string;
+  url: string;
+  otp: string;
 }
 
 /** What importing another vault file added. */
@@ -247,6 +266,7 @@ export class Vault {
       attachments.push({ name, size: binaryValue(bin).byteLength });
     }
     const parent = e.parentGroup;
+    const match = e.customData?.get(MATCH_KEY)?.value;
     return {
       id: e.uuid.id,
       type,
@@ -258,6 +278,7 @@ export class Vault {
       otp: text(e.fields.get(OTP)),
       fields,
       passkey,
+      ...(match === 'host' || match === 'never' ? { match } : {}),
       tags: tags.filter((t) => !RESERVED_TAGS.has(t)),
       favorite: tags.includes(FAV_TAG),
       folderId: parent && parent !== this.root ? parent.uuid.id : '',
@@ -313,6 +334,12 @@ export class Vault {
       used.add(name);
       e.fields.set(name, f.secret ? P.fromString(f.value) : f.value);
     }
+    if (d.match && d.match !== 'site') {
+      e.customData ??= new Map();
+      e.customData.set(MATCH_KEY, { value: d.match, lastModified: new Date() });
+    } else {
+      e.customData?.delete(MATCH_KEY);
+    }
     const tags = d.tags
       .map((t) => t.replace(TAG_SEPARATORS, ' ').trim())
       .filter((t) => t && !RESERVED_TAGS.has(t));
@@ -321,6 +348,41 @@ export class Vault {
     e.tags = [...new Set(tags)];
     e.times.update();
     return e.uuid.id;
+  }
+
+  /**
+   * Earlier versions of an item, newest first, as KeePass keeps them (each save pushes the previous
+   * version; the file keeps the last few). `index` is what restoreVersion takes.
+   */
+  history(id: string): ItemVersion[] {
+    const e = this.entry(id);
+    if (!e) return [];
+    return e.history
+      .map((h, index) => {
+        const v = this.toItem(h);
+        return { index, modified: v.modified, title: v.title, username: v.username, password: v.password, url: v.url, otp: v.otp };
+      })
+      .reverse();
+  }
+
+  /** Puts an earlier version's title, sign-in details and fields back; the current one goes into history. */
+  restoreVersion(id: string, index: number): void {
+    const e = this.entry(id);
+    const h = e?.history[index];
+    if (!e || !h) return;
+    const now = this.toItem(e);
+    const old = this.toItem(h);
+    this.upsert({
+      ...now,
+      title: old.title,
+      username: old.username,
+      password: old.password,
+      url: old.url,
+      notes: old.notes,
+      otp: old.otp,
+      fields: old.fields,
+      passkey: old.passkey ?? now.passkey,
+    });
   }
 
   setFavorite(id: string, favorite: boolean): void {

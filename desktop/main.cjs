@@ -2,9 +2,10 @@
  * KaiPass for macOS, Windows and Linux: a window around the same web app, served from the app's own
  * files at kaipass://app, plus what a web page cannot do on a computer: Google sign-in through the
  * system browser (staying signed in), locking when the computer locks, Touch ID, a clipboard that
- * clears itself, and reading a QR code off the screen.
+ * clears itself, reading a QR code off the screen, and a keyboard shortcut that brings up a quick
+ * search from any app.
  */
-const { app, BrowserWindow, Menu, clipboard, desktopCapturer, ipcMain, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, desktopCapturer, globalShortcut, ipcMain, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -253,6 +254,68 @@ const handlers = {
   claudeRun: (args) => claude.run(args),
 };
 
+// ---- quick search from anywhere: a global keyboard shortcut ----
+
+const QUICK_KEY = 'CommandOrControl+Shift+Space';
+const prefsFile = () => dataFile('prefs.json');
+function readPrefs() {
+  try {
+    return JSON.parse(fs.readFileSync(prefsFile(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+function writePrefs(p) {
+  fs.mkdirSync(app.getPath('userData'), { recursive: true });
+  fs.writeFileSync(prefsFile(), JSON.stringify(p));
+}
+
+/** Brings KaiPass to the front with the quick search open (after unlocking, if it is locked). */
+function quickSearch() {
+  if (!win) createWindow();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => emit('quick'));
+  else emit('quick');
+}
+
+/** Registers or drops the shortcut; false when another app already holds it. */
+function applyQuickKey(on) {
+  if (globalShortcut.isRegistered(QUICK_KEY)) globalShortcut.unregister(QUICK_KEY);
+  if (!on) return false;
+  try {
+    return globalShortcut.register(QUICK_KEY, quickSearch);
+  } catch {
+    return false;
+  }
+}
+
+const quickKeyState = () => ({
+  accelerator: isMac ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
+  on: readPrefs().quickKey !== false,
+  registered: globalShortcut.isRegistered(QUICK_KEY),
+});
+
+Object.assign(handlers, {
+  quickKey: () => quickKeyState(),
+  setQuickKey: ({ on }) => {
+    writePrefs({ ...readPrefs(), quickKey: !!on });
+    applyQuickKey(!!on);
+    return quickKeyState();
+  },
+  /** After copying from the quick search: step aside so the user is back in the app they came from. */
+  hideWindow: () => {
+    if (TEST) global.__kaipassHidden = (global.__kaipassHidden || 0) + 1;
+    if (!win) return;
+    if (isMac) app.hide();
+    else win.minimize();
+  },
+});
+// Tests press the shortcut through this, since a real key press cannot reach a global shortcut there.
+if (TEST) global.__kaipassQuick = quickSearch;
+
 ipcMain.handle('kaipass', async (event, method, args) => {
   // Only KaiPass's own page, in its main frame.
   const frame = event.senderFrame;
@@ -363,11 +426,13 @@ if (!app.requestSingleInstanceLock()) {
         console.error('KaiPass: could not set up the browser extension bridge', e);
       }
     }
+    applyQuickKey(readPrefs().quickKey !== false);
     // Lock the vault whenever the computer locks or sleeps.
     powerMonitor.on('lock-screen', () => emit('lock'));
     powerMonitor.on('suspend', () => emit('lock'));
     app.on('activate', () => (win ? win.show() : createWindow()));
   });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => {
     if (!isMac) app.quit();
   });

@@ -10,6 +10,9 @@ import type { Item, ItemDraft, ItemType } from '../lib/vault';
 import { Avatar, Brand, copyText, errorText, Generator, Icon, IconButton, Modal, useNarrow, useToast } from './bits';
 import { ItemEditor } from './ItemEditor';
 import { ItemView } from './ItemView';
+import { HealthDialog } from './Health';
+import { QuickSearch, useQuickShortcut } from './QuickSearch';
+import { SiteRulesDialog } from './SiteRules';
 import { pushRecovery } from '../lib/recovery';
 import { cleanupExpiredShares, sharedToDraft, takeIncoming } from '../lib/share';
 import type { OtpAccount } from '../lib/qr';
@@ -107,6 +110,10 @@ export function Main({
   const [importing, setImporting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [pasting, setPasting] = useState(false);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [siteRules, setSiteRules] = useState(false);
+  const [quick, setQuick] = useState(false);
+  useQuickShortcut(() => setQuick(true));
 
   // An item someone shared, brought over from the link page ("Lưu vào KaiPass").
   useEffect(() => {
@@ -474,6 +481,10 @@ export function Main({
           <Icon name="dice" />
           <span className="grow">Tạo mật khẩu</span>
         </button>
+        <button type="button" className="nav-item" onClick={() => setCheckingHealth(true)}>
+          <Icon name="shield" />
+          <span className="grow">Sức khoẻ mật khẩu</span>
+        </button>
         <div className="grow" />
         <div className="side-foot">
           <button
@@ -537,7 +548,8 @@ export function Main({
         {tab && !query && (
           <div className="suggest" data-testid="suggestions">
             <div className="suggest-title">
-              <Icon name="login" /> {tab.host}
+              <Icon name="login" /> <span className="grow">{tab.host}</span>
+              <IconButton icon="settings" label="Cài đặt cho trang này" onClick={() => setSiteRules(true)} />
             </div>
             {suggestions.length === 0 && <p className="muted small">Chưa có đăng nhập cho trang này</p>}
             {suggestions.map((i) => (
@@ -773,6 +785,32 @@ export function Main({
             }}
           />
         </Modal>
+      )}
+
+      {quick && (
+        <QuickSearch
+          items={items}
+          usage={usage}
+          onUsed={used}
+          onClose={() => setQuick(false)}
+          onOpen={(id) => {
+            setQuick(false);
+            const i = items.find((x) => x.id === id);
+            if (i) open(i);
+          }}
+        />
+      )}
+      {siteRules && tab && <SiteRulesDialog host={tab.host} onClose={() => setSiteRules(false)} />}
+
+      {checkingHealth && (
+        <HealthDialog
+          vault={vault}
+          onClose={() => setCheckingHealth(false)}
+          onOpen={(id) => {
+            const i = items.find((x) => x.id === id);
+            if (i) open(i);
+          }}
+        />
       )}
 
       {isAndroid && <AndroidSave session={session} />}

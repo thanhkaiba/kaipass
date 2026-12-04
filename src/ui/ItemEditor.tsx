@@ -1,10 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { normalizeOtp } from '../lib/totp';
 import type { OtpAccount } from '../lib/qr';
-import type { Folder, ItemDraft, ItemField } from '../lib/vault';
+import type { Folder, ItemDraft, ItemField, UrlMatch } from '../lib/vault';
 import { QrScanDialog } from './QrScan';
 import { Avatar, errorText, Generator, Icon, IconButton, SecretInput, TextInput, useToast } from './bits';
 import { TYPE_LABEL } from './types';
+
+/** The host name of an address as typed, for "only on this host". */
+function hostLabel(url: string): string {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
 
 export function ItemEditor({
   initial,
@@ -154,6 +163,30 @@ export function ItemEditor({
               />
             )}
             <TextInput label="Địa chỉ web" value={d.url} onChange={(url) => set({ url })} placeholder="https://" />
+            {d.url.trim() && (
+              <div className="field match-field">
+                <label htmlFor="match" className="row-label">
+                  Gợi ý tự điền ở
+                </label>
+                <div className="match-row">
+                  <select id="match" value={d.match ?? 'site'} onChange={(e) => set({ match: e.target.value as UrlMatch })}>
+                    <option value="site">Mọi trang cùng tên miền</option>
+                    <option value="host">Chỉ đúng {hostLabel(d.url)}</option>
+                    <option value="never">Không gợi ý</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      const n = d.fields.filter((f) => /^KP2A_URL/.test(f.name)).length;
+                      set({ fields: [...d.fields, { name: n ? `KP2A_URL_${n + 1}` : 'KP2A_URL', value: '', secret: false }] });
+                    }}
+                  >
+                    + Địa chỉ khác
+                  </button>
+                </div>
+              </div>
+            )}
             <SecretInput
               label="Mã bí mật OTP"
               hint="Quét mã QR (nút bên phải), hoặc dán chuỗi otpauth://… hay secret key mà trang web đưa khi bật xác thực hai bước."

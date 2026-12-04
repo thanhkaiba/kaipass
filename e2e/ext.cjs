@@ -82,6 +82,10 @@ const PAGES = {
   '/spa': `<div><input id="u" autocomplete="username"><input id="p" type="password"><button type="button" id="go">Sign in</button></div><p id="msg"></p>
     <script>document.getElementById('go').addEventListener('click', () => { document.getElementById('msg').textContent = 'Welcome'; });</script>`,
   '/welcome': `<h1>Welcome</h1>`,
+  '/checkout': `<h1>Thanh toán</h1><form><input name="ccname" autocomplete="cc-name"><input name="ccnum" autocomplete="cc-number"><input name="ccexp" autocomplete="cc-exp" placeholder="MM/YY"><input name="cvc" autocomplete="cc-csc"></form>`,
+  '/checkout2': `<form><input name="cardnumber" placeholder="Card number"><select name="exp-month">${Array.from({ length: 12 }, (_, i) => `<option>${String(i + 1).padStart(2, '0')}</option>`).join('')}</select><select name="exp-year">${[2027, 2028, 2029, 2030].map((y) => `<option>${y}</option>`).join('')}</select><input name="cvv" placeholder="CVV"></form>`,
+  '/shipping': `<h1>Giao hàng</h1><form><input name="fullname" autocomplete="name"><textarea name="address" autocomplete="street-address"></textarea><input name="phone" autocomplete="tel"></form>`,
+  '/odd': `<p>Mã nhân viên</p><input name="field1"><p>Ghi chú</p><input name="field2">`,
   '/low': `<form style="margin-top:420px"><input name="email" type="email" autocomplete="username"><input name="pass" type="password"></form>`,
   '/frame': `<p>Trang chứa khung của site khác</p><iframe src="http://127.0.0.1:${PORT}/login" width="400" height="200"></iframe>`,
 };
@@ -636,6 +640,124 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await site.waitForTimeout(800);
     check('tắt thẻ gợi ý trong Cài đặt thì trang không hiện thẻ', !(await ui.locator('.toast').isVisible().catch(() => false)));
     await ext.evaluate(() => chrome.storage.local.remove('kaipass.inline'));
+
+    // The code goes to the clipboard when the page has no box for it yet.
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${PORT}` });
+    await site.bringToFront();
+    await site.goto(`http://localhost:${PORT}/login`);
+    await site.locator('[name=email]').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    await ui.locator('.panel .row').first().click();
+    await ui.locator('.hint').waitFor({ state: 'visible' });
+    const hintText = (await ui.locator('.hint').textContent()) ?? '';
+    check('trang chưa có ô OTP: chép sẵn mã OTP và báo trên trang', codes().includes((hintText.match(/\d{3} ?\d{3}/) ?? [''])[0].replace(' ', '')) && /OTP/.test(hintText), hintText);
+    const clip = await site.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+    check('mã OTP nằm trong clipboard', codes().includes(clip), clip);
+
+    // Filling a box KaiPass did not recognise: right-click menu, or the keyboard shortcut.
+    await site.goto(`http://localhost:${PORT}/odd`);
+    await site.waitForTimeout(500);
+    check('ô lạ: KaiPass không tự chen vào', !(await ui.locator('.badge').isVisible().catch(() => false)));
+    const sendManual = () => ext.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'manualFill' }).catch(() => {}), tabId);
+    await site.locator('[name=field1]').click({ button: 'right' });
+    await sendManual();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    check('"Điền bằng KaiPass" (chuột phải): hiện danh sách tài khoản của trang', (await ui.locator('.panel').textContent()).includes('alice@example.com'));
+    await ui.locator('.panel .row').first().click();
+    await site.waitForFunction(() => document.querySelector('[name=field1]').value !== '');
+    check('chọn tài khoản: điền tên đăng nhập vào đúng ô đã chọn', (await site.locator('[name=field1]').inputValue()) === 'alice@example.com' && (await site.locator('[name=field2]').inputValue()) === '');
+    await site.locator('[name=field2]').focus();
+    await sendManual();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    await ui.locator('.panel .row').first().click();
+    await site.waitForFunction(() => document.querySelector('[name=field2]').value !== '');
+    check('phím tắt: điền vào ô đang đứng', (await site.locator('[name=field2]').inputValue()) === 'alice@example.com');
+    check('phím tắt có trong manifest', (await ext.evaluate(async () => (await chrome.commands.getAll()).some((c) => c.name === 'manual-fill'))) === true);
+
+    // Cards and addresses.
+    await site.goto(`http://localhost:${PORT}/checkout`);
+    await site.locator('[name=ccnum]').click();
+    await ui.locator('.badge').waitFor({ state: 'visible' });
+    await site.waitForTimeout(400);
+    check('form thẻ, chưa có thẻ: chỉ hiện biểu tượng, không tự bật danh sách', !(await ui.locator('.panel').isVisible()));
+    await ui.locator('.badge').click();
+    await ui.locator('.panel .note').waitFor({ state: 'visible' });
+    check('bấm biểu tượng: nói cách thêm thẻ', (await ui.locator('.panel .note').textContent()).includes('Chưa có thẻ'));
+    await openPopup();
+    await ext.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await ext.getByRole('menuitem', { name: 'Thẻ' }).click();
+    await ext.getByLabel('Tên', { exact: true }).fill('Visa công ty');
+    await ext.getByLabel('Giá trị Chủ thẻ').fill('NGUYEN VAN A');
+    await ext.getByLabel('Giá trị Số thẻ').fill('4111 1111 1111 1111');
+    await ext.getByLabel('Giá trị Hết hạn').fill('08/29');
+    await ext.getByLabel('Giá trị CVV').fill('123');
+    await ext.getByRole('button', { name: 'Lưu' }).click();
+    await ext.locator('.detail-title h2', { hasText: 'Visa công ty' }).waitFor();
+    await ext.getByRole('button', { name: 'Quay lại danh sách' }).click();
+    await ext.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await ext.getByRole('menuitem', { name: 'Giấy tờ' }).click();
+    await ext.getByLabel('Tên', { exact: true }).fill('Nhà riêng');
+    await ext.getByLabel('Giá trị Họ tên').fill('Nguyễn Văn A');
+    await ext.getByLabel('Giá trị Địa chỉ').fill('1 Lê Lợi, Q1, TP.HCM');
+    await ext.getByRole('button', { name: 'Lưu' }).click();
+    await ext.locator('.detail-title h2', { hasText: 'Nhà riêng' }).waitFor();
+    check('thẻ không đi vào danh sách đăng nhập của trang', !(await ext.evaluate(async () => JSON.stringify(await chrome.storage.session.get('kaipass.fill')))).includes('4111'));
+    await site.bringToFront();
+    await site.reload();
+    await site.locator('[name=ccnum]').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    const cardRow = (await ui.locator('.panel').textContent()) ?? '';
+    check('form thẻ: gợi ý thẻ đã lưu, chỉ hiện 4 số cuối', cardRow.includes('Visa công ty') && cardRow.includes('1111') && !cardRow.includes('4111'), cardRow);
+    await ui.locator('.panel .row').first().click();
+    await site.waitForFunction(() => document.querySelector('[name=ccnum]').value !== '');
+    const filled = await site.evaluate(() => Object.fromEntries(['ccname', 'ccnum', 'ccexp', 'cvc'].map((n) => [n, document.querySelector(`[name=${n}]`).value])));
+    check('điền đủ chủ thẻ, số thẻ, hạn, CVV', filled.ccname === 'NGUYEN VAN A' && filled.ccnum === '4111111111111111' && filled.ccexp === '08/29' && filled.cvc === '123', JSON.stringify(filled));
+    await site.goto(`http://localhost:${PORT}/checkout2`);
+    await site.locator('[name=cardnumber]').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    await ui.locator('.panel .row').first().click();
+    await site.waitForFunction(() => document.querySelector('[name=cardnumber]').value !== '');
+    const card2 = await site.evaluate(() => ({ m: document.querySelector('[name=exp-month]').value, y: document.querySelector('[name=exp-year]').value, cvv: document.querySelector('[name=cvv]').value }));
+    check('hạn thẻ dạng hai ô chọn tháng/năm', card2.m === '08' && card2.y === '2029' && card2.cvv === '123', JSON.stringify(card2));
+    await site.goto(`http://localhost:${PORT}/shipping`);
+    await site.locator('[name=address]').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    check('form địa chỉ: gợi ý địa chỉ đã lưu', (await ui.locator('.panel').textContent()).includes('Nhà riêng'));
+    await ui.locator('.panel .row').first().click();
+    await site.waitForFunction(() => document.querySelector('[name=address]').value !== '');
+    check('điền họ tên và địa chỉ', (await site.locator('[name=fullname]').inputValue()) === 'Nguyễn Văn A' && (await site.locator('[name=address]').inputValue()) === '1 Lê Lợi, Q1, TP.HCM');
+
+    // A site-only email address on sign-up pages.
+    await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.alias': 'theo@gmail.com' }));
+    await site.goto(`http://localhost:${PORT}/register`);
+    await site.locator('[name=email]').click();
+    await ui.locator('.panel [data-alias]').waitFor({ state: 'visible' });
+    const alias = (await ui.locator('.panel .alias').textContent()) ?? '';
+    check('trang đăng ký: đề nghị email riêng cho trang', /^theo\+[a-z0-9]+@gmail\.com$/.test(alias), alias);
+    await ui.locator('.panel [data-alias]').click();
+    check('chọn email riêng: điền vào ô email', (await site.locator('[name=email]').inputValue()) === alias);
+    await site.goto(`http://localhost:${PORT}/login`);
+    await site.locator('[name=email]').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    check('trang đăng nhập: không đề nghị email riêng', (await ui.locator('.panel [data-alias]').count()) === 0);
+    await ext.evaluate(() => chrome.storage.local.remove('kaipass.alias'));
+
+    // Per-site settings.
+    await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.sites': { localhost: { generator: false, icon: false } } }));
+    await site.goto(`http://localhost:${PORT}/register`);
+    await site.locator('[name=password]').click();
+    await site.waitForTimeout(800);
+    check('tắt gợi ý mật khẩu mạnh cho riêng trang: không hiện', (await ui.locator('.panel .gen').count()) === 0 || !(await ui.locator('.panel .gen').isVisible()));
+    await site.goto(`http://localhost:${PORT}/login`);
+    await site.locator('[name=email]').click();
+    await site.waitForTimeout(800);
+    check('tắt biểu tượng cho riêng trang: ô đăng nhập không có biểu tượng', !(await ui.locator('.badge').isVisible().catch(() => false)));
+    await site.goto(`http://127.0.0.1:${PORT}/login`);
+    await site.locator('[name=email]').click();
+    await ui.locator('.badge').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check('trang khác vẫn theo cài đặt chung', await ui.locator('.badge').isVisible());
+    await ext.evaluate(() => chrome.storage.local.remove('kaipass.sites'));
+    await openPopup();
 
     // Claude Code on this computer, reached through KaiPass Desktop's native messaging host.
     writeFileSync(claudeReply, JSON.stringify({ items: [{ type: 'login', title: 'Zalo', username: '0901234567', password: 'zalo-pass', url: '', otp: '', notes: '', fields: [] }] }));

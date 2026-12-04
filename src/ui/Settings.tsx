@@ -3,8 +3,10 @@ import { openInTab, remember } from '../ext/browser';
 import { defaultInlinePrefs, INLINE_PREFS_KEY, type InlinePrefs } from '../ext/match';
 import { bioEnrolled, bioSupported, disableBio, enrollBio } from '../lib/bio';
 import { Drive, preloadGoogle } from '../lib/drive';
+import { importCsv, type CsvImport } from '../lib/csvImport';
+import { AliasSetting, ManualFillSetting, SiteRulesList } from './SiteRules';
 import { importOnePux, type ImportResult } from '../lib/onepux';
-import { desktopInfo, type DesktopInfo } from '../lib/desktop';
+import { desktop, desktopInfo, type DesktopInfo } from '../lib/desktop';
 import { isAndroid, isDesktop, isExtension, isPopup } from '../lib/platform';
 import { allowClaudeCode, claudeCodeHere, claudeCodeStatus, type ClaudeCodeStatus } from '../lib/claudeCode';
 import {
@@ -137,6 +139,8 @@ export function Settings({
   /** Whether Chrome's own password manager still offers to save passwords (undefined: unknown). */
   const [chromeSaves, setChromeSaves] = useState<boolean | undefined>();
   const pux = useRef<HTMLInputElement>(null);
+  const csv = useRef<HTMLInputElement>(null);
+  const [csvDone, setCsvDone] = useState<CsvImport | null>(null);
   const kdbx = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -189,6 +193,15 @@ export function Settings({
       const result = await importOnePux(vault, new Uint8Array(await file.arrayBuffer()));
       await session.commit();
       setImported(result);
+    });
+  };
+
+  const importCsvFile = (file: File | undefined) => {
+    if (!file) return;
+    void run('csv', async () => {
+      const result = importCsv(vault, await file.text());
+      await session.commit();
+      setCsvDone(result);
     });
   };
 
@@ -607,6 +620,40 @@ export function Settings({
 
                     <Setting
                       icon="upload"
+                      title="Nhập từ Chrome, Google, Bitwarden…"
+                      info="File CSV mật khẩu xuất từ Chrome hoặc Google Password Manager (passwords.google.com → Cài đặt → Xuất mật khẩu), Edge, Firefox, Safari, Bitwarden hoặc LastPass. Mục đã có sẵn giống hệt thì không nhập lại. Nhập xong nhớ xoá file CSV (nó chứa mật khẩu chưa mã hoá)."
+                    >
+                      <input
+                        ref={csv}
+                        type="file"
+                        accept=".csv,text/csv"
+                        aria-label="File .csv"
+                        className="sr-only"
+                        disabled={!!busy}
+                        onChange={(e) => {
+                          importCsvFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button type="button" onClick={() => csv.current?.click()} disabled={!!busy}>
+                        {busy === 'csv' ? 'Đang nhập…' : 'Chọn file .csv'}
+                      </button>
+                    </Setting>
+                    {csvDone && (
+                      <div className="setting-panel">
+                        <div className="ok" role="status">
+                          <Icon name="check" />
+                          <span>
+                            {csvDone.items > 0 ? `Đã nhập ${csvDone.items} đăng nhập.` : 'Không có đăng nhập mới để nhập.'}
+                            {csvDone.same > 0 && ` ${csvDone.same} mục đã có sẵn nên không nhập lại.`}
+                            {csvDone.skipped > 0 && ` Bỏ qua ${csvDone.skipped} dòng không phải đăng nhập.`} Nhớ xoá file CSV.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <Setting
+                      icon="upload"
                       title="Nhập từ file KaiPass / KeePass"
                       info="Gộp các mục của một file .kdbx khác vào vault này, ví dụ vault của một tài khoản Google khác: ở tài khoản đó vào Cài đặt → Dữ liệu → Tải .kdbx, rồi chọn file ở đây và nhập master password của file đó. Mục đã có sẵn giống hệt thì không nhập lại."
                     >
@@ -666,6 +713,15 @@ export function Settings({
                   >
                     <Switch label="Tự đăng nhập sau khi điền" checked={inline.autoSubmit} onChange={(v) => setInlinePref({ autoSubmit: v })} />
                   </Setting>
+                  <Setting icon="dice" title="Gợi ý mật khẩu mạnh" info="Ở ô tạo mật khẩu mới (đăng ký, đổi mật khẩu), KaiPass đề nghị một mật khẩu mạnh và hỏi lưu luôn.">
+                    <Switch label="Gợi ý mật khẩu mạnh" checked={inline.generator} onChange={(v) => setInlinePref({ generator: v })} />
+                  </Setting>
+                  <Setting icon="download" title="Hỏi lưu đăng nhập" info="Sau khi bạn đăng nhập hoặc đổi mật khẩu trên một trang, KaiPass hỏi lưu hoặc cập nhật vào vault.">
+                    <Switch label="Hỏi lưu đăng nhập" checked={inline.save} onChange={(v) => setInlinePref({ save: v })} />
+                  </Setting>
+                  <SiteRulesList />
+                  <ManualFillSetting />
+                  <AliasSetting />
                   <Setting
                     icon="finger"
                     title="Passkey"
@@ -724,6 +780,7 @@ export function Settings({
                   />
                 </div>
               )}
+              {tab === 'device' && isDesktop && <QuickKeySetting />}
               {tab === 'device' && isDesktop && <DesktopAbout />}
               {tab === 'device' && (
                 <WipeSection
@@ -786,6 +843,34 @@ export function Settings({
           }}
         />
       )}
+    </div>
+  );
+}
+
+interface QuickKey {
+  accelerator: string;
+  on: boolean;
+  registered: boolean;
+}
+
+/** Desktop app: the shortcut that brings up the quick search from any app. */
+function QuickKeySetting() {
+  const [key, setKey] = useState<QuickKey | null>(null);
+  useEffect(() => {
+    void desktop<QuickKey>('quickKey').then(setKey, () => {});
+  }, []);
+  if (!key) return null;
+  return (
+    <div className="group">
+      <Setting
+        icon="search"
+        on={key.on && key.registered}
+        title="Tìm nhanh từ mọi ứng dụng"
+        info="Đang ở ứng dụng nào cũng bấm được: gõ vài chữ, Enter là chép mật khẩu (Shift+Enter tên đăng nhập, Ctrl+Enter mã OTP) rồi KaiPass tự ẩn để bạn dán. Đang khoá thì mở khoá trước."
+        sub={!key.on ? 'Đang tắt' : key.registered ? `Phím tắt: ${key.accelerator}` : `${key.accelerator} đang bị ứng dụng khác dùng`}
+      >
+        <Switch label="Tìm nhanh từ mọi ứng dụng" checked={key.on} onChange={(on) => void desktop<QuickKey>('setQuickKey', { on }).then(setKey)} />
+      </Setting>
     </div>
   );
 }

@@ -2,8 +2,9 @@ import { forcedTabId, isExtension, isPopup, memory } from '../lib/platform';
 import { parseOtp, totp } from '../lib/totp';
 import type { Item, ItemDraft, Vault } from '../lib/vault';
 import { LOGO_SETTING, parseOverrides } from '../lib/brandMatch';
+import { formEntries } from '../lib/forms';
 import { fillPage, type FillResult } from './fill';
-import { FILL_INDEX_KEY, hostMatches, hostOf, matchScore, PK_INDEX_KEY, PK_SITES_KEY, UNLOCK_KEY, type FillEntry, type PasskeyEntry, type UnlockRecord } from './match';
+import { FILL_INDEX_KEY, FORM_INDEX_KEY, hostMatches, hostOf, itemScore, PK_INDEX_KEY, PK_SITES_KEY, UNLOCK_KEY, type FillEntry, type PasskeyEntry, type UnlockRecord } from './match';
 
 export { hostMatches, hostOf };
 
@@ -15,8 +16,13 @@ export interface PageTab {
 /** How well an item fits a page (see matchScore); 0 when it should not be offered. */
 export function pageScore(item: Item, pageHost: string): number {
   if (item.trashed) return 0;
+  return itemScore(itemHosts(item), pageHost, item.match);
+}
+
+/** The host names an item is saved for: its address and any extra ones (KeePass2Android's KP2A_URL fields). */
+export function itemHosts(item: Item): string[] {
   const urls = [item.url, ...item.fields.filter((f) => /^KP2A_URL/.test(f.name)).map((f) => f.value)];
-  return Math.max(0, ...urls.map((u) => matchScore(hostOf(u), pageHost)));
+  return [...new Set(urls.map(hostOf).filter(Boolean))];
 }
 
 export function matchesPage(item: Item, pageHost: string): boolean {
@@ -122,6 +128,7 @@ export async function forget(): Promise<void> {
   lockedHere = true;
   await memory.remove(UNLOCK_KEY);
   await memory.remove(FILL_INDEX_KEY);
+  await memory.remove(FORM_INDEX_KEY);
   await memory.remove(PK_INDEX_KEY);
   await memory.remove(VIEW_KEY);
 }
@@ -183,10 +190,19 @@ export async function writeFillIndex(vault: Vault): Promise<void> {
   const entries: FillEntry[] = [];
   for (const i of vault.items()) {
     if (i.trashed) continue;
-    const urls = [i.url, ...i.fields.filter((f) => /^KP2A_URL/.test(f.name)).map((f) => f.value)];
-    const hosts = [...new Set(urls.map(hostOf).filter(Boolean))];
-    if (!hosts.length) continue;
-    entries.push({ id: i.id, title: i.title, username: i.username, password: i.password, otp: i.otp, hosts, modified: i.modified, logo: logos[i.id] });
+    const hosts = itemHosts(i);
+    if (!hosts.length || i.match === 'never') continue;
+    entries.push({
+      id: i.id,
+      title: i.title,
+      username: i.username,
+      password: i.password,
+      otp: i.otp,
+      hosts,
+      modified: i.modified,
+      logo: logos[i.id],
+      ...(i.match === 'host' ? { match: 'host' as const } : {}),
+    });
   }
   // Passkeys go out before the logins: pages are told "unlocked" when the login list appears.
   const passkeys: PasskeyEntry[] = vault
@@ -194,6 +210,7 @@ export async function writeFillIndex(vault: Vault): Promise<void> {
     .filter((i) => !i.trashed && i.passkey)
     .map((i) => ({ id: i.id, title: i.title, username: i.passkey!.username || i.username, passkey: i.passkey! }));
   await memory.set(PK_INDEX_KEY, passkeys);
+  await memory.set(FORM_INDEX_KEY, formEntries(vault));
   await chrome.storage.local.set({ [PK_SITES_KEY]: [...new Set(passkeys.map((p) => p.passkey.rpId))] });
   await memory.set(FILL_INDEX_KEY, entries);
 }

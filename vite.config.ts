@@ -14,8 +14,8 @@ const csp = (android: boolean) =>
     android ? "style-src 'self' 'unsafe-inline'" : "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
     "img-src 'self' data: blob: https:",
     android
-      ? "connect-src 'self' https://www.googleapis.com https://api.anthropic.com"
-      : "connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.anthropic.com",
+      ? "connect-src 'self' https://www.googleapis.com https://api.anthropic.com https://api.pwnedpasswords.com"
+      : "connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.anthropic.com https://api.pwnedpasswords.com",
     android ? 'frame-src blob:' : 'frame-src https://accounts.google.com blob:',
     "worker-src 'self'",
     "object-src 'none'",

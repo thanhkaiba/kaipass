@@ -16,8 +16,15 @@ import { backgroundSync, saveLogin, savePasskey } from './worker-vault';
 import {
   defaultInlinePrefs,
   FILL_INDEX_KEY,
+  FORM_INDEX_KEY,
+  ALIAS_KEY,
+  emailAlias,
+  type FormEntry,
   hostOf,
-  matchScore,
+  itemScore,
+  prefsFor,
+  SITE_RULES_KEY,
+  type SiteRules,
   INLINE_PREFS_KEY,
   NEVER_SAVE_KEY,
   PENDING_KEY,
@@ -46,7 +53,7 @@ async function unlocked(): Promise<UnlockRecord | undefined> {
   if (record.until !== null && record.until < Date.now()) {
     // Time is up only if the user has actually been away (see stillInUse).
     if (!(await stillInUse(record))) {
-      await chrome.storage.session.remove([UNLOCK_KEY, FILL_INDEX_KEY, PK_INDEX_KEY]);
+      await chrome.storage.session.remove([UNLOCK_KEY, FILL_INDEX_KEY, PK_INDEX_KEY, FORM_INDEX_KEY]);
       return undefined;
     }
     const renewed = { ...record, until: Date.now() + record.minutes * 60_000 };
@@ -58,7 +65,7 @@ async function unlocked(): Promise<UnlockRecord | undefined> {
 
 // The computer's own lock screen locks the vault too, at once.
 chrome.idle.onStateChanged.addListener((state) => {
-  if (state === 'locked') void chrome.storage.session.remove([UNLOCK_KEY, FILL_INDEX_KEY, PK_INDEX_KEY, 'kaipass.view']);
+  if (state === 'locked') void chrome.storage.session.remove([UNLOCK_KEY, FILL_INDEX_KEY, PK_INDEX_KEY, FORM_INDEX_KEY, 'kaipass.view']);
 });
 
 // Pages that showed "KaiPass is locked" are told the moment its logins become available again
@@ -75,16 +82,18 @@ async function entriesFor(host: string): Promise<FillEntry[]> {
   const all = ((await chrome.storage.session.get(FILL_INDEX_KEY))[FILL_INDEX_KEY] ?? []) as FillEntry[];
   const usage = await readUsage();
   const scored = all
-    .map((e) => ({ e, score: Math.max(0, ...e.hosts.map((h) => matchScore(h, host))), touched: lastTouched(usage, e.id, e.modified) }))
+    .map((e) => ({ e, score: itemScore(e.hosts, host, e.match), touched: lastTouched(usage, e.id, e.modified) }))
     .filter((x) => x.score > 0);
   // Closest address first; among those, the login used (or added) most recently; then by name.
   scored.sort((a, b) => b.score - a.score || b.touched - a.touched || a.e.title.localeCompare(b.e.title));
   return scored.map((x) => x.e);
 }
 
-async function prefs(): Promise<InlinePrefs> {
-  const saved = (await chrome.storage.local.get(INLINE_PREFS_KEY))[INLINE_PREFS_KEY] as Partial<InlinePrefs> | undefined;
-  return { ...defaultInlinePrefs, ...saved };
+/** The settings in force on `host` (global ones plus what the user turned off for that site). */
+async function prefs(host = ''): Promise<InlinePrefs> {
+  const got = await chrome.storage.local.get([INLINE_PREFS_KEY, SITE_RULES_KEY, NEVER_SAVE_KEY]);
+  const base = { ...defaultInlinePrefs, ...(got[INLINE_PREFS_KEY] as Partial<InlinePrefs> | undefined) };
+  return prefsFor(base, (got[SITE_RULES_KEY] ?? {}) as SiteRules, (got[NEVER_SAVE_KEY] ?? []) as string[], host);
 }
 
 declare const __KAIPASS_TEST__: boolean;
@@ -112,9 +121,26 @@ function syncSoon(): Promise<void> {
   return syncing;
 }
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('sync', { periodInMinutes: SYNC_EVERY_MIN }));
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.alarms.create('sync', { periodInMinutes: SYNC_EVERY_MIN });
+  // Right-click on any text box: fill it even where KaiPass did not recognise a login form.
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({ id: FILL_MENU, title: 'Điền bằng KaiPass', contexts: ['editable'] }));
+});
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('sync', { periodInMinutes: SYNC_EVERY_MIN }));
 chrome.alarms.onAlarm.addListener((a) => a.name === 'sync' && void syncSoon());
+
+// ---- filling a box by hand ----
+
+const FILL_MENU = 'kaipass-fill';
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== FILL_MENU || tab?.id === undefined) return;
+  void chrome.tabs.sendMessage(tab.id, { type: 'manualFill' } satisfies Request, { frameId: info.frameId }).catch(() => {});
+});
+// The keyboard shortcut goes to every frame of the tab; the one holding the focus answers.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== 'manual-fill' || tab?.id === undefined) return;
+  void chrome.tabs.sendMessage(tab.id, { type: 'manualFill' } satisfies Request).catch(() => {});
+});
 
 // ---- carrying a sign-in through its steps ----
 
@@ -166,7 +192,7 @@ async function neverSave(): Promise<string[]> {
 
 /** Decides whether a login typed into a page is new, a changed password, or already saved. */
 async function judge(host: string, username: string, password: string): Promise<{ prompt: PendingSave['prompt'] | null; id?: string }> {
-  if (!password || (await neverSave()).includes(host)) return { prompt: null };
+  if (!password || !(await prefs(host)).save) return { prompt: null };
   const entries = await entriesFor(host);
   const same = entries.filter((e) => e.username.toLowerCase() === username.toLowerCase());
   if (same.some((e) => e.password === password)) return { prompt: null };
@@ -195,7 +221,9 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
       flow: !!record && !!(await activeFlow(tabId)),
       locked: !record,
       host,
-      prefs: await prefs(),
+      prefs: await prefs(host),
+      forms: record ? (((await chrome.storage.session.get(FORM_INDEX_KEY))[FORM_INDEX_KEY] ?? []) as FormEntry[]).map(({ values: _, ...choice }) => choice) : [],
+      alias: host ? emailAlias(((await chrome.storage.local.get(ALIAS_KEY))[ALIAS_KEY] as string | undefined) ?? '', host) : '',
       items: items.map((e) => {
         const b = resolveOverride(brandData, e.logo) ?? brandFor(brandData, e.title, `https://${e.hosts[0] ?? host}`);
         return {
@@ -241,9 +269,22 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     if (req.type === 'fill') {
       void bumpUsage(entry.id);
       // The user picked this login: remember it for the steps that follow (see 'flow').
-      if ((await prefs()).autoSubmit) await setFlow(tabId, { id: entry.id, until: Date.now() + FLOW_FOR_MS, did: {} });
+      if ((await prefs(host)).autoSubmit) await setFlow(tabId, { id: entry.id, until: Date.now() + FLOW_FOR_MS, did: {} });
     }
     return { ok: true, username: entry.username, password: entry.password, otp } satisfies FillReply;
+  }
+
+  if (req.type === 'form') {
+    // A card or address the user picked in the page's list. Only to pages over HTTPS (or this
+    // computer), since card numbers must not travel in the clear.
+    const url = new URL(sender.url ?? 'https://invalid/');
+    const safe = url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname);
+    const record = await unlocked();
+    if (!record || !safe) return { ok: false };
+    const entry = (((await chrome.storage.session.get(FORM_INDEX_KEY))[FORM_INDEX_KEY] ?? []) as FormEntry[]).find((e) => e.id === req.id);
+    if (!entry) return { ok: false };
+    void bumpUsage(entry.id);
+    return { ok: true, kind: entry.kind, values: entry.values };
   }
 
   if (req.type === 'flowStep') {

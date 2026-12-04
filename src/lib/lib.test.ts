@@ -6,7 +6,7 @@ import { importOnePux } from './onepux';
 import { normalizeOtp, parseOtp, totp } from './totp';
 import { open as openShare, parseLink, seal, SharePassphraseError, b64url } from './share';
 import { createRecord, normalizeKey, recoverPassword, withNewPassword, WrongRecoveryKey } from './recovery';
-import { matchScore } from '../ext/match';
+import { itemScore, matchScore, prefsFor } from '../ext/match';
 import * as brandData from '../icons/brands';
 import { brandFor, faviconUrls, inkOn, parseOverrides, resolveOverride } from './brandMatch';
 import { otpFromQrText } from './qr';
@@ -126,6 +126,21 @@ describe('vault', () => {
     const titles = a.items().map((i) => i.title).sort();
     expect(titles).toEqual(['From A', 'From B', 'Shared']);
     expect(a.item(shared)!.password).toBe('changed-on-b');
+  });
+
+  it('keeps earlier passwords and puts one back', async () => {
+    const v = await Vault.create('pw');
+    const id = v.upsert(draft({ password: 'first' }));
+    v.upsert({ ...v.item(id)!, password: 'second' });
+    v.upsert({ ...v.item(id)!, password: 'third', tags: ['work'] });
+    // Survives saving and opening again.
+    const w = await Vault.open(await v.save(), 'pw');
+    expect(w.history(id).map((h) => h.password)).toEqual(['second', 'first']);
+    const first = w.history(id).find((h) => h.password === 'first')!;
+    w.restoreVersion(id, first.index);
+    expect(w.item(id)!.password).toBe('first');
+    expect(w.item(id)!.tags).toEqual(['work']); // only the sign-in details go back
+    expect(w.history(id)[0].password).toBe('third');
   });
 
   it('changes the master password', async () => {
@@ -367,6 +382,28 @@ describe('address matching', () => {
     expect(matchScore('localhost', '127.0.0.1')).toBe(0);
     expect(matchScore('a.localhost', 'b.localhost')).toBe(0);
     expect(matchScore('', page)).toBe(0);
+  });
+
+  it("follows an item's own rule: same site, this host only, or never", async () => {
+    expect(itemScore(['github.com'], 'gist.github.com')).toBeGreaterThan(0);
+    expect(itemScore(['github.com'], 'gist.github.com', 'host')).toBe(0);
+    expect(itemScore(['github.com'], 'github.com', 'host')).toBe(1000);
+    expect(itemScore(['github.com'], 'github.com', 'never')).toBe(0);
+    // Kept in the vault file, and cleared again by "same site".
+    const v = await Vault.create('pw');
+    const id = v.upsert(draft({ match: 'host' }));
+    const w = await Vault.open(await v.save(), 'pw');
+    expect(w.item(id)!.match).toBe('host');
+    w.upsert({ ...w.item(id)!, match: 'site' });
+    expect(w.item(id)!.match).toBeUndefined();
+  });
+
+  it('applies what the user turned off for one site', () => {
+    const base = { icon: true, toast: true, autoSubmit: true, passkeys: true, generator: true, save: true };
+    const p = prefsFor(base, { 'bank.vn': { autoSubmit: false, generator: false } }, ['shop.vn'], 'bank.vn');
+    expect(p).toMatchObject({ icon: true, autoSubmit: false, generator: false, save: true });
+    expect(prefsFor(base, {}, ['shop.vn'], 'shop.vn').save).toBe(false);
+    expect(prefsFor({ ...base, save: false }, {}, [], 'x.vn').save).toBe(false);
   });
 });
 
@@ -617,3 +654,117 @@ describe('passkeys', () => {
   });
 });
 
+
+describe('vault health', async () => {
+  const { checkBreaches, isWeak, offersTwoFactor, vaultHealth } = await import('./health');
+
+  it('tells weak passwords from strong ones', () => {
+    for (const p of ['123456', 'hunter2', 'Abc@123456', 'password123!', 'matkhau2024', 'aaaaaaaaaaaa']) expect(isWeak(p), p).toBe(true);
+    for (const p of ['x7#Kq9!vLm2@Rt4z', 'correct horse battery staple', generatePassword({ length: 20, upper: true, lower: true, digits: true, symbols: true })]) {
+      expect(isWeak(p), p).toBe(false);
+    }
+  });
+
+  it('finds reused, weak, old passwords and missing two-step codes', async () => {
+    const v = await Vault.create('pw');
+    const a = v.upsert(draft({ title: 'GitHub', password: 'x7#Kq9!vLm2@Rt4z', url: 'https://github.com' }));
+    const b = v.upsert(draft({ title: 'Shop', password: 'x7#Kq9!vLm2@Rt4z', url: 'https://shop.example' }));
+    const c = v.upsert(draft({ title: 'Bank', password: '123456', url: 'https://bank.example', otp: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' }));
+    const later = Date.now() + 400 * 24 * 3600_000;
+    const h = new Map(vaultHealth(v, undefined, later).map((x) => [x.item.id, x]));
+    expect(h.get(a)!.issues).toEqual(['reused', 'old', 'no2fa']);
+    expect(h.get(a)!.reusedWith).toBe(1);
+    expect(h.get(b)!.issues).toEqual(['reused', 'old']);
+    expect(h.get(c)!.issues).toEqual(['weak', 'old']);
+    expect(offersTwoFactor({ ...v.item(a)!, url: 'https://gist.github.com/me' })).toBe(true);
+  });
+
+  it('checks breaches sending only a 5-character hash prefix', async () => {
+    const asked: string[] = [];
+    // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+    const fake = (async (url: string) => {
+      asked.push(url);
+      return new Response('1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\n0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n');
+    }) as unknown as typeof fetch;
+    const found = await checkBreaches(['password', 'x7#Kq9!vLm2@Rt4z'], fake);
+    expect(found.get('password')).toBe(9545824);
+    expect(found.get('x7#Kq9!vLm2@Rt4z')).toBe(0);
+    expect(asked.every((u) => /\/range\/[0-9A-F]{5}$/.test(u))).toBe(true);
+    expect(asked.map((u) => new URL(u).pathname).join()).toBe('/range/5BAA6,/range/' + asked[1].slice(-5));
+  });
+});
+
+describe('CSV import', async () => {
+  const { importCsv, parseCsv, CsvFormatError } = await import('./csvImport');
+
+  it('reads quoted cells with commas, quotes and line breaks', () => {
+    expect(parseCsv('a,b\r\n"x, y","he said ""hi""\nbye"\n')).toEqual([['a', 'b'], ['x, y', 'he said "hi"\nbye']]);
+  });
+
+  it('imports Chrome / Google Password Manager exports; twice adds nothing', async () => {
+    const v = await Vault.create('pw');
+    const chrome = '﻿name,url,username,password,note\nshopee.vn,https://shopee.vn/buyer/login,0901234567,"p,w1",\n,https://github.com/login,me,gh-pass,"line1\nline2"\n';
+    expect(importCsv(v, chrome)).toEqual({ items: 2, same: 0, skipped: 0 });
+    const gh = v.items().find((i) => i.username === 'me')!;
+    expect(gh.title).toBe('github.com');
+    expect(gh.notes).toBe('line1\nline2');
+    expect(v.items().find((i) => i.title === 'shopee.vn')!.password).toBe('p,w1');
+    expect(importCsv(v, chrome)).toEqual({ items: 0, same: 2, skipped: 0 });
+  });
+
+  it('imports Bitwarden with folders, favourites and OTP, skipping cards and notes', async () => {
+    const v = await Vault.create('pw');
+    const bw =
+      'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n' +
+      'Work,1,login,Jira,,,0,https://jira.example,theo,jira-pw,JBSWY3DPEHPK3PXP\n' +
+      ',,card,Visa,,,0,,,,\n' +
+      ',,note,Wifi,pass is x,,0,,,,\n';
+    expect(importCsv(v, bw)).toEqual({ items: 1, same: 0, skipped: 2 });
+    const jira = v.items()[0];
+    expect(jira.folderName).toBe('Work');
+    expect(jira.favorite).toBe(true);
+    expect(jira.otp).toMatch(/^otpauth:\/\/totp\/.*secret=JBSWY3DPEHPK3PXP/);
+  });
+
+  it('imports Firefox exports and refuses files that are not password exports', async () => {
+    const v = await Vault.create('pw');
+    const ff = '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"\n"https://www.reddit.com","redd","r-pw",,"https://www.reddit.com","{1}","1","2","3"\n';
+    expect(importCsv(v, ff).items).toBe(1);
+    expect(v.items()[0].title).toBe('reddit.com');
+    expect(() => importCsv(v, 'date,amount\n2024-01-01,5\n')).toThrow(CsvFormatError);
+  });
+});
+
+describe('cards, addresses and email aliases', async () => {
+  const { formEntries, splitExpiry } = await import('./forms');
+  const { emailAlias } = await import('../ext/match');
+
+  it('reads cards and addresses from their fields, in Vietnamese or English', async () => {
+    const v = await Vault.create('pw');
+    v.upsert(draft({ type: 'card', title: 'Visa VCB', fields: [
+      { name: 'Chủ thẻ', value: 'NGUYEN VAN A', secret: false },
+      { name: 'Số thẻ', value: '4111 1111 1111 1111', secret: true },
+      { name: 'Hết hạn', value: '09/28', secret: false },
+      { name: 'CVV', value: '123', secret: true },
+    ] }));
+    v.upsert(draft({ type: 'card', title: 'Broken', fields: [{ name: 'Card number', value: '12', secret: true }] }));
+    v.upsert(draft({ type: 'identity', title: 'Nhà', fields: [
+      { name: 'Họ tên', value: 'Nguyễn Văn A', secret: false },
+      { name: 'Địa chỉ', value: '1 Lê Lợi, Q1, TP.HCM', secret: false },
+      { name: 'Điện thoại', value: '0901234567', secret: false },
+    ] }));
+    const [card, home] = formEntries(v).sort((a, b) => a.kind.localeCompare(b.kind)).reverse();
+    expect(card).toMatchObject({ kind: 'card', sub: '•••• 1111 · 09/28', values: { name: 'NGUYEN VAN A', number: '4111111111111111', exp: '09/28', csc: '123' } });
+    expect(home).toMatchObject({ kind: 'address', values: { name: 'Nguyễn Văn A', street: '1 Lê Lợi, Q1, TP.HCM', tel: '0901234567' } });
+    expect(formEntries(v)).toHaveLength(2); // the card without a real number is left out
+    expect(splitExpiry('9/2028')).toEqual({ month: '09', year: '2028' });
+    expect(splitExpiry('13/28')).toBeUndefined();
+  });
+
+  it('makes a site-only address by plus addressing', () => {
+    expect(emailAlias('theo@gmail.com', 'shopee.vn')).toBe('theo+shopee@gmail.com');
+    expect(emailAlias('theo+old@gmail.com', 'accounts.tiki.vn')).toBe('theo+tiki@gmail.com');
+    expect(emailAlias('theo@gmail.com', 'my-site.co.uk')).toBe('theo+mysite@gmail.com');
+    expect(emailAlias('not an email', 'shopee.vn')).toBe('');
+  });
+});

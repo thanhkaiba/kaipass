@@ -183,9 +183,29 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await page.getByLabel('Master password').waitFor();
     check('máy tính khoá màn hình thì vault khoá theo', true);
     await shot('lock');
+    // The quick-search shortcut pressed while locked: unlock first, then the search is there.
+    check('phím tắt tìm nhanh đã đăng ký với hệ điều hành', await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('CommandOrControl+Shift+Space')));
+    await app.evaluate(() => global.__kaipassQuick());
     await page.getByLabel('Master password').fill(PW);
     await page.getByRole('button', { name: 'Mở khoá', exact: true }).click();
     await waitStatus(page, 'synced');
+    const quick = page.getByRole('dialog', { name: 'Tìm nhanh' });
+    await quick.waitFor({ timeout: 8000 });
+    check('bấm phím tắt lúc đang khoá: mở khoá xong là thấy ô tìm nhanh', await quick.getByRole('searchbox', { name: 'Tìm nhanh' }).evaluate((el) => el === document.activeElement));
+    await shot('quick');
+    await page.keyboard.type('git');
+    check('tìm nhanh: gõ vài chữ ra đúng mục', (await quick.locator('.quick-list li.on .item-title').textContent()) === 'GitHub');
+    await page.keyboard.press('Enter');
+    await quick.waitFor({ state: 'detached' });
+    check('Enter: chép mật khẩu', (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'p@ss-GitHub');
+    check('chép xong KaiPass tự ẩn để quay về ứng dụng đang dùng', (await app.evaluate(() => global.__kaipassHidden)) === 1);
+    await app.evaluate(() => global.__kaipassQuick());
+    await quick.waitFor();
+    check('bấm phím tắt lần nữa: ô tìm nhanh lại hiện', await quick.isVisible());
+    await page.keyboard.type('git');
+    await page.keyboard.press('Shift+Enter');
+    await quick.waitFor({ state: 'detached' });
+    check('Shift+Enter: chép tên đăng nhập', (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'theo');
 
     // ---- narrow window uses the phone layout ----
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(400, 700));

@@ -1,5 +1,5 @@
 /** Address matching shared by the popup and the background worker. No DOM or chrome.* use here. */
-import { getDomain } from 'tldts';
+import { getDomain, getDomainWithoutSuffix } from 'tldts';
 import type { Passkey } from '../lib/passkey';
 
 /** Host name without "www.", or '' for anything that is not a web address. */
@@ -52,7 +52,30 @@ export function hostMatches(saved: string, page: string): boolean {
   return matchScore(saved, page) > 0;
 }
 
+/** matchScore for an item's saved hosts, honouring the item's own rule (see ItemDraft.match). */
+export function itemScore(hosts: string[], page: string, match: 'site' | 'host' | 'never' = 'site'): number {
+  if (match === 'never') return 0;
+  if (match === 'host') return hosts.some((h) => h === page) ? 1000 : 0;
+  return Math.max(0, ...hosts.map((h) => matchScore(h, page)));
+}
+
+/**
+ * An address only this site gets, from the user's own mailbox by plus addressing:
+ * theo@gmail.com on shopee.vn becomes theo+shopee@gmail.com. Gmail, Outlook, iCloud, Proton and
+ * Fastmail deliver those to the same inbox, and a leak or spam then shows which site it came from.
+ */
+export function emailAlias(base: string, host: string): string {
+  const m = /^([^@\s+]+)(?:\+[^@\s]*)?@([^@\s]+\.[^@\s]+)$/.exec(base.trim());
+  if (!m) return '';
+  const label = (getDomainWithoutSuffix(host, { allowPrivateDomains: true }) ?? host.split('.')[0] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return label ? `${m[1]}+${label}@${m[2]}` : '';
+}
+
 export const UNLOCK_KEY = 'kaipass.unlock';
+/** Cards and addresses the open vault can fill into payment and address forms (storage.session). */
+export const FORM_INDEX_KEY = 'kaipass.forms';
+/** The mailbox email aliases are made from (storage.local); empty means the feature is off. */
+export const ALIAS_KEY = 'kaipass.alias';
 export const FILL_INDEX_KEY = 'kaipass.fill';
 export const INLINE_PREFS_KEY = 'kaipass.inline';
 /** Hosts the user told us never to offer saving for (storage.local). */
@@ -82,6 +105,8 @@ export interface FillEntry {
   modified?: number;
   /** A logo the user picked for this item (see LogoOverride in lib/brandMatch). */
   logo?: { b?: string; t?: string; h?: string; l?: string };
+  /** The item's own matching rule; absent means 'site'. */
+  match?: 'host' | 'never';
 }
 
 export interface InlinePrefs {
@@ -93,9 +118,30 @@ export interface InlinePrefs {
   autoSubmit: boolean;
   /** Offer to keep passkeys in KaiPass, and to sign in with the ones kept there. */
   passkeys: boolean;
+  /** Offer a strong generated password in boxes that set a new password. */
+  generator: boolean;
+  /** Offer to save or update logins typed into pages. */
+  save: boolean;
 }
 
-export const defaultInlinePrefs: InlinePrefs = { icon: true, toast: true, autoSubmit: true, passkeys: true };
+export const defaultInlinePrefs: InlinePrefs = { icon: true, toast: true, autoSubmit: true, passkeys: true, generator: true, save: true };
+
+/** What the user turned off for one site (storage.local, by host name). Saving is the never-save list. */
+export const SITE_RULES_KEY = 'kaipass.sites';
+export type SiteRule = Partial<Record<'icon' | 'toast' | 'autoSubmit' | 'generator', false>>;
+export type SiteRules = Record<string, SiteRule>;
+export const SITE_RULE_LABEL: Record<keyof SiteRule | 'save', string> = {
+  icon: 'Biểu tượng trong ô',
+  toast: 'Thẻ gợi ý',
+  autoSubmit: 'Tự đăng nhập',
+  generator: 'Gợi ý mật khẩu mạnh',
+  save: 'Hỏi lưu đăng nhập',
+};
+
+/** The settings in force on `host`: the global ones, with what the user turned off for that site. */
+export function prefsFor(base: InlinePrefs, rules: SiteRules, neverSave: string[], host: string): InlinePrefs {
+  return { ...base, ...(rules[host] ?? {}), save: base.save && !neverSave.includes(host) };
+}
 
 // ---- messages between the content script and the background worker ----
 
@@ -106,6 +152,30 @@ export interface SuggestItem {
   hasOtp: boolean;
   /** Logo of the site, when it is a well-known one: colours plus an SVG path or a short letter. */
   brand?: { bg: string; ink: string; path: string; letter?: string };
+}
+
+/** A card or an address the page may fill, as the in-page list shows it: no secrets. */
+export interface FormChoice {
+  id: string;
+  kind: 'card' | 'address';
+  title: string;
+  /** "•••• 1234" for a card, the name and street for an address. */
+  sub: string;
+}
+
+/** What one card or address can put into a form, by the field it belongs in. */
+export interface FormValues {
+  name?: string;
+  number?: string;
+  exp?: string;
+  csc?: string;
+  street?: string;
+  tel?: string;
+  email?: string;
+}
+
+export interface FormEntry extends FormChoice {
+  values: FormValues;
 }
 
 export type SavePrompt = 'new' | 'update';
@@ -123,6 +193,10 @@ export type Request =
   | { type: 'pkSign'; id: string; rpId: string; challenge: string }
   /** Make a passkey for this site and keep it in the vault. */
   | { type: 'pkCreate'; rpId: string; rpName: string; user: { id: string; name: string; displayName: string }; challenge: string; exclude: string[] }
+  /** The values of one card or address, for the form the user is filling. */
+  | { type: 'form'; id: string }
+  /** Keyboard shortcut or right-click menu: the frame whose box is focused shows the list. */
+  | { type: 'manualFill' }
   | { type: 'open' }
   /** From KaiPass's own fingerprint window, once it has unlocked: show the toolbar popup again for that tab. */
   | { type: 'reopenPopup'; tabId?: number }
@@ -190,6 +264,10 @@ export interface StateReply {
   host: string;
   items: SuggestItem[];
   prefs: InlinePrefs;
+  /** Cards and addresses (unlocked only). */
+  forms: FormChoice[];
+  /** An email address only for this site, when the user set a mailbox for aliases. */
+  alias: string;
 }
 
 export interface FillReply {

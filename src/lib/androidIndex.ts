@@ -38,8 +38,12 @@ export function androidEntries(vault: Vault): AndroidEntry[] {
   for (const i of vault.items()) {
     if (i.trashed || i.type !== 'login') continue;
     if (!i.username && !i.password && !i.otp && !i.passkey) continue;
-    const urls = addressesOf(i);
+    // "Do not suggest": nothing to fill, only the passkey (which the site itself asks for) stays.
+    if (i.match === 'never' && !i.passkey) continue;
+    const urls = i.match === 'never' ? [] : addressesOf(i);
     const hosts = uniq(urls.map(hostOf));
+    // "Only this host": no site-wide or name-only matching.
+    const exact = i.match === 'host';
     out.push({
       id: i.id,
       title: i.title,
@@ -47,8 +51,8 @@ export function androidEntries(vault: Vault): AndroidEntry[] {
       password: i.password,
       otp: i.otp,
       hosts,
-      sites: uniq(hosts.map((h) => getDomain(h, { allowPrivateDomains: true }))),
-      labels: uniq(hosts.map((h) => getDomainWithoutSuffix(h, { allowPrivateDomains: true }))),
+      sites: exact ? [] : uniq(hosts.map((h) => getDomain(h, { allowPrivateDomains: true }))),
+      labels: exact ? [] : uniq(hosts.map((h) => getDomainWithoutSuffix(h, { allowPrivateDomains: true }))),
       apps: uniq(urls.map(appOf)),
       ...(i.passkey ? { passkey: i.passkey } : {}),
     });

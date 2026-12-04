@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Drive } from '../lib/drive';
 import type { Item, Vault } from '../lib/vault';
 import { reauthEnabled } from '../lib/prefs';
@@ -39,7 +39,7 @@ function ReauthDialog({ onOk, onClose }: { onOk: () => void; onClose: () => void
   );
 }
 
-function Row({ label, value, secret, link }: { label: string; value: string; secret?: boolean; link?: boolean }) {
+function Row({ label, value, secret, link, extra }: { label: string; value: string; secret?: boolean; link?: boolean; extra?: ReactNode }) {
   const [show, setShow] = useState(false);
   const [askReauth, setAskReauth] = useState(false);
   if (!value) return null;
@@ -74,9 +74,60 @@ function Row({ label, value, secret, link }: { label: string; value: string; sec
           </a>
         )}
         <CopyBtn value={value} secret={secret} what={label.toLowerCase()} />
+        {extra}
       </div>
       {askReauth && <ReauthDialog onOk={() => { setAskReauth(false); setShow(true); }} onClose={() => setAskReauth(false)} />}
     </div>
+  );
+}
+
+/** Passwords the item had before, newest first, each with a way to put it back. */
+function PasswordHistory({ item, vault, change }: { item: Item; vault: Vault; change: (fn: () => void | Promise<void>) => Promise<void> }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  // Only the versions where the password changed: renaming an item also makes a version.
+  const versions = useMemo(() => {
+    let newer = item.password;
+    return vault.history(item.id).filter((v) => {
+      const changed = v.password !== newer;
+      newer = v.password;
+      return changed && !!v.password;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vault, item.id, item.modified, item.password]);
+  if (versions.length === 0) return null;
+  const when = (t: number) => (t ? new Date(t).toLocaleString('vi-VN') : 'Trước đây');
+  return (
+    <section className="card" data-testid="password-history">
+      <div className="card-title">
+        <h3>Mật khẩu cũ</h3>
+        <span className="count">{versions.length}</span>
+        <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Ẩn' : 'Xem'}
+        </button>
+      </div>
+      {open &&
+        versions.map((v) => (
+          <Row
+            key={v.index}
+            label={`Dùng tới ${when(v.modified)}${v.username !== item.username ? ` · ${v.username || 'không tên đăng nhập'}` : ''}`}
+            value={v.password}
+            secret
+            extra={
+              !item.trashed && (
+                <IconButton
+                  icon="restore"
+                  label="Dùng lại mật khẩu này"
+                  onClick={() => {
+                    if (!window.confirm('Dùng lại phiên bản này? Mật khẩu hiện tại được giữ trong lịch sử.')) return;
+                    void change(() => vault.restoreVersion(item.id, v.index)).then(() => toast('Đã dùng lại mật khẩu cũ'));
+                  }}
+                />
+              )
+            }
+          />
+        ))}
+    </section>
   );
 }
 
@@ -221,6 +272,8 @@ export function ItemView({
           )}
         </section>
       )}
+
+      <PasswordHistory item={item} vault={vault} change={change} />
 
       {item.notes && (
         <section className="card">

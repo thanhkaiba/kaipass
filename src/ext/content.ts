@@ -8,8 +8,9 @@
  * only acts on real (trusted) clicks and key presses.
  */
 import { defaultGen, generatePassword } from '../lib/generator';
+import { digitsOf, splitExpiry } from '../lib/forms';
 import { fillPage } from './fill';
-import type { FillReply, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
+import type { FillReply, FormChoice, FormValues, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
 
 declare const __KAIPASS_TEST__: boolean;
 
@@ -122,6 +123,59 @@ declare const __KAIPASS_TEST__: boolean;
     return null;
   }
 
+  // ---- payment and address forms ----
+
+  type CardPart = 'number' | 'name' | 'exp' | 'month' | 'year' | 'csc';
+  type AddressPart = 'name' | 'street' | 'tel' | 'email';
+  const CARD_AUTO: Record<string, CardPart> = { 'cc-number': 'number', 'cc-name': 'name', 'cc-exp': 'exp', 'cc-exp-month': 'month', 'cc-exp-year': 'year', 'cc-csc': 'csc' };
+  const ADDRESS_AUTO: Record<string, AddressPart> = { name: 'name', 'street-address': 'street', 'address-line1': 'street', tel: 'tel', email: 'email' };
+  /** The last word of autocomplete ("shipping street-address" → street-address). */
+  const autoToken = (el: HTMLInputElement | HTMLSelectElement) => (el.getAttribute('autocomplete') ?? '').trim().toLowerCase().split(/\s+/).pop() ?? '';
+  const boxHint = (el: HTMLInputElement | HTMLSelectElement) => fold([el.name, el.id, el.getAttribute('placeholder') ?? '', el.getAttribute('aria-label') ?? ''].join(' '));
+
+  function cardPart(el: Element): CardPart | null {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return null;
+    if (el instanceof HTMLInputElement && !['text', 'tel', 'number', ''].includes(kind(el)) && kind(el) !== 'password') return null;
+    const auto = CARD_AUTO[autoToken(el)];
+    if (auto) return auto;
+    const h = boxHint(el);
+    if (/card.?num|cardnumber|ccnum|cc.?number|so.?the/.test(h)) return 'number';
+    if (/cvv|cvc|csc|security.?code|card.?code/.test(h)) return 'csc';
+    if (/exp.{0,6}month|card.?month/.test(h)) return 'month';
+    if (/exp.{0,6}year|card.?year/.test(h)) return 'year';
+    if (/expir|exp.?date|mm.?\/?.?yy|het.?han/.test(h)) return 'exp';
+    if (/card.?holder|name.?on.?card|cc.?name|chu.?the/.test(h)) return 'name';
+    return null;
+  }
+
+  function addressPart(el: Element): AddressPart | null {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return null;
+    const auto = ADDRESS_AUTO[(el.getAttribute('autocomplete') ?? '').trim().toLowerCase().split(/\s+/).pop() ?? ''];
+    if (auto) return auto;
+    const h = fold([el.getAttribute('name') ?? '', el.id, el.getAttribute('placeholder') ?? ''].join(' '));
+    if (/street|address|dia.?chi/.test(h) && !/e-?mail|ip/.test(h)) return 'street';
+    return null;
+  }
+
+  /** A box in a card or address form. Name, phone and email boxes count only next to a street box. */
+  function formKindOf(el: EventTarget | null): 'card' | 'address' | null {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.disabled || el.readOnly || !visible(el)) return null;
+    if (el instanceof HTMLInputElement && cardPart(el)) return 'card';
+    const part = addressPart(el);
+    if (!part) return null;
+    if (part === 'street') return 'address';
+    const scope: ParentNode = el.form ?? document;
+    return Array.from(scope.querySelectorAll('input, textarea')).some((i) => addressPart(i) === 'street') ? 'address' : null;
+  }
+
+  /** An email box on a page for making an account: where a site-only email address helps. */
+  function signupEmailBox(el: EventTarget | null): boolean {
+    if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly || !visible(el)) return false;
+    if (kind(el) !== 'email' && !/e-?mail/.test(hint(el))) return false;
+    const fresh = Array.from((el.form ?? document).querySelectorAll<HTMLInputElement>('input[type=password]')).some((i) => visible(i) && roleOf(i) === 'newpassword');
+    return fresh || looksLikeSignup(el);
+  }
+
   const hasLoginFields = () =>
     passwordFields().length > 0 ||
     Array.from(document.querySelectorAll('input')).some((el) => roleOf(el) !== null);
@@ -185,6 +239,11 @@ declare const __KAIPASS_TEST__: boolean;
   .buttons .action { margin: 0; }
   .ghost { padding: 7px 12px; border: 1px solid #d9dee8; border-radius: 8px; background: transparent; color: #1b2030; }
   .link { padding: 7px 4px; border: 0; background: transparent; color: #5d667a; font-size: 12px; }
+  .hint { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: none; max-width: calc(100vw - 24px);
+    padding: 10px 14px; border-radius: 10px; background: #1b2030; color: #fff; box-shadow: 0 10px 28px rgb(0 0 0 / 30%); }
+  .hint b { font: 600 15px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 1px; }
+  .section { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: #5d667a; text-transform: uppercase; letter-spacing: .4px; }
+  .alias { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   @media (prefers-color-scheme: dark) {
     .panel, .toast, .save, .pk { background: #1b1f2a; color: #e8ebf2; border-color: #323a4c; }
     .ghost { color: #e8ebf2 !important; border-color: #323a4c !important; }
@@ -202,12 +261,23 @@ declare const __KAIPASS_TEST__: boolean;
 <div class="panel" role="listbox" aria-label="KaiPass"></div>
 <div class="toast" role="dialog" aria-label="KaiPass"></div>
 <div class="save" role="dialog" aria-label="Lưu vào KaiPass"></div>
-<div class="pk" role="dialog" aria-label="Passkey"></div>`;
+<div class="pk" role="dialog" aria-label="Passkey"></div>
+<div class="hint" role="status"></div>`;
   const LOGO = `<svg viewBox="0 0 512 512" aria-hidden="true"><rect x="116" y="126" width="280" height="260" rx="36" fill="none" stroke="#fff" stroke-width="34"/><circle cx="256" cy="256" r="58" fill="none" stroke="#fff" stroke-width="34"/></svg>`;
   const badge = root.querySelector<HTMLButtonElement>('.badge')!;
   const panel = root.querySelector<HTMLDivElement>('.panel')!;
   const toast = root.querySelector<HTMLDivElement>('.toast')!;
   const saveCard = root.querySelector<HTMLDivElement>('.save')!;
+  const hintCard = root.querySelector<HTMLDivElement>('.hint')!;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A short message at the bottom of the page that goes away by itself. */
+  const showHint = (parts: (string | [bold: string])[], ms = 6000) => {
+    hintCard.replaceChildren(...parts.map((p) => (typeof p === 'string' ? document.createTextNode(p) : el('b', '', p[0]))));
+    mount();
+    hintCard.style.display = 'block';
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => (hintCard.style.display = 'none'), ms);
+  };
   badge.innerHTML = LOGO;
   let mounted = false;
   const mount = () => {
@@ -263,7 +333,7 @@ declare const __KAIPASS_TEST__: boolean;
 
   // ---- state ----
 
-  let field: HTMLInputElement | null = null;
+  let field: HTMLInputElement | HTMLTextAreaElement | null = null;
   let state: StateReply | undefined;
 
   const refresh = async () => {
@@ -292,8 +362,10 @@ declare const __KAIPASS_TEST__: boolean;
   };
 
   let ticker: ReturnType<typeof setInterval> | undefined;
-  function showField(input: HTMLInputElement) {
+  function showField(input: HTMLInputElement | HTMLTextAreaElement) {
     if (state && !state.prefs.icon) return;
+    // New-password boxes only get the icon for the generator; the user can turn that off per site.
+    if (state && !state.prefs.generator && roleOf(input) === 'newpassword') return;
     field = input;
     mount();
     badge.style.display = 'block';
@@ -371,12 +443,90 @@ declare const __KAIPASS_TEST__: boolean;
     });
     panel.style.display = 'none';
     toast.style.display = 'none';
+    // The code has nowhere to go on this step (it is asked on the next one, or the box was not
+    // recognised): put it on the clipboard so it can be pasted.
+    if (reply.otp && !done.otp) void copyCode(reply.otp);
     if (state?.prefs.autoSubmit) {
       flowOn = true;
       stepDone.password ||= done.password;
       stepDone.otp ||= done.otp;
       void ask({ type: 'flowStep', ...done });
-      submitSoon(done, target);
+      submitSoon(done, target instanceof HTMLInputElement ? target : null);
+    }
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      showHint(['Đã chép mã OTP ', [code.replace(/^(\d{3})(\d{3})$/, '$1 $2')], ' · dán vào ô mã ở bước sau']);
+    } catch {
+      showHint(['Mã OTP: ', [code], ' (không chép được, gõ tay)'], 15000);
+    }
+  }
+
+  /**
+   * "Fill anyway", for boxes KaiPass did not recognise: the username into a text box (then the
+   * password into the next password box), the password into a password box.
+   */
+  async function fillManual(id: string, target: HTMLInputElement) {
+    const reply = await ask<FillReply>({ type: 'fill', id });
+    panel.style.display = 'none';
+    if (!reply?.ok) return;
+    const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input')).filter((i) => visible(i) && !i.disabled && !i.readOnly);
+    if (kind(target) === 'password') {
+      put(target, reply.password ?? '');
+    } else {
+      put(target, reply.username ?? '');
+      const pw = boxes.find((i) => kind(i) === 'password' && !!(target.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING));
+      if (pw && reply.password) put(pw, reply.password);
+    }
+    if (reply.otp) void copyCode(reply.otp);
+    target.focus();
+  }
+
+  /** Puts a card or address into the form `target` is in. */
+  async function fillForm(choice: FormChoice, target: HTMLElement) {
+    const reply = await ask<{ ok: boolean; kind?: 'card' | 'address'; values?: FormValues }>({ type: 'form', id: choice.id });
+    panel.style.display = 'none';
+    if (!reply?.ok || !reply.values) {
+      showHint(['KaiPass chỉ điền thẻ và địa chỉ vào trang HTTPS.']);
+      return;
+    }
+    const v = reply.values;
+    const scope: ParentNode = (target as HTMLInputElement).form ?? document;
+    const exp = v.exp ? splitExpiry(v.exp) : undefined;
+    const setSelect = (sel: HTMLSelectElement, wanted: string[]) => {
+      const opt = Array.from(sel.options).find((o) => wanted.some((w) => o.value === w || o.text.trim() === w));
+      if (!opt) return;
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    for (const box of Array.from(scope.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea'))) {
+      if (box.disabled || (box as HTMLInputElement).readOnly || !visible(box)) continue;
+      if (reply.kind === 'card') {
+        if (box instanceof HTMLTextAreaElement) continue;
+        const part = cardPart(box);
+        if (!part) continue;
+        if (box instanceof HTMLSelectElement) {
+          if (part === 'month' && exp) setSelect(box, [exp.month, String(Number(exp.month))]);
+          if (part === 'year' && exp) setSelect(box, [exp.year, exp.year.slice(2)]);
+          continue;
+        }
+        const value =
+          part === 'number' ? digitsOf(v.number ?? '')
+          : part === 'name' ? v.name
+          : part === 'csc' ? v.csc
+          : part === 'month' ? exp?.month
+          : part === 'year' ? (box.maxLength === 2 ? exp?.year.slice(2) : exp?.year)
+          : exp ? `${exp.month}/${box.maxLength >= 7 ? exp.year : exp.year.slice(2)}` : v.exp;
+        if (value) put(box, value);
+      } else {
+        if (box instanceof HTMLSelectElement) continue;
+        const part = addressPart(box);
+        const value = part ? v[part] : undefined;
+        if (value) put(box as HTMLInputElement, value);
+      }
     }
   }
 
@@ -417,9 +567,9 @@ declare const __KAIPASS_TEST__: boolean;
     }
   }
 
-  const put = (input: HTMLInputElement, value: string) => {
+  const put = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     // Frameworks such as React watch the native setter, not plain assignment.
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    const setter = Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')?.set;
     if (setter) setter.call(input, value);
     else input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -429,7 +579,7 @@ declare const __KAIPASS_TEST__: boolean;
   /** Puts a generated password in the new-password box and its confirmation, then offers to save it. */
   function useGenerated(value: string) {
     const target = field;
-    if (!target) return;
+    if (!(target instanceof HTMLInputElement)) return;
     const boxes = newPasswordFields(target);
     for (const b of boxes.length ? boxes : [target]) put(b, value);
     panel.style.display = 'none';
@@ -441,19 +591,53 @@ declare const __KAIPASS_TEST__: boolean;
     });
   }
 
-  async function openPanel() {
+  /** A row for a card or an address in the in-page list. */
+  function formRow(choice: FormChoice, onPick: () => void): HTMLButtonElement {
+    const row = el('button', 'row');
+    row.type = 'button';
+    row.setAttribute('role', 'option');
+    row.dataset.id = choice.id;
+    const text = el('span', 'text');
+    text.append(el('span', 'title', choice.title), el('span', 'user', choice.sub));
+    row.append(el('span', 'avatar', choice.kind === 'card' ? '💳' : '🏠'), text);
+    onTrusted(row, onPick);
+    return row;
+  }
+
+  /** `manual`: asked for with the shortcut or the right-click menu, on a box KaiPass may not have recognised. */
+  async function openPanel(manual = false) {
     if (!field) return;
     const s = await refresh();
     if (!s || !field) return;
+    const target = field;
     panel.replaceChildren();
     const head = el('div', 'head');
     const logo = el('span', 'logo');
     logo.innerHTML = LOGO;
     head.append(logo, el('span', 'grow', 'KaiPass'));
     panel.append(head);
-    const role = roleOf(field);
+    const role = roleOf(target);
+    const formKind = role ? null : formKindOf(target);
     const items = role === 'otp' ? s.items.filter((i) => i.hasOtp) : s.items;
-    if (role === 'newpassword' && !s.locked) {
+    const aliasHere = !!s.alias && target instanceof HTMLInputElement && signupEmailBox(target);
+    if (aliasHere) {
+      // An address only this site gets; mail still arrives in the user's own inbox.
+      panel.append(el('div', 'section', 'Email riêng cho trang này'));
+      const row = el('button', 'row');
+      row.type = 'button';
+      row.setAttribute('role', 'option');
+      row.dataset.alias = s.alias;
+      const text = el('span', 'text');
+      text.append(el('span', 'alias', s.alias), el('span', 'user', 'Thư vẫn về hộp thư của bạn; lộ ra là biết trang nào làm lộ'));
+      row.append(el('span', 'avatar', '@'), text);
+      onTrusted(row, () => {
+        put(target, s.alias);
+        panel.style.display = 'none';
+      });
+      panel.append(row);
+      if (items.length > 0 && !s.locked) panel.append(el('div', 'section', 'Tài khoản đã lưu'));
+    }
+    if (role === 'newpassword' && !s.locked && s.prefs.generator) {
       // A box for a new password: offer a strong one instead of the saved logins.
       let value = generatePassword(defaultGen);
       const box = el('div', 'gen');
@@ -474,6 +658,18 @@ declare const __KAIPASS_TEST__: boolean;
       const b = el('button', 'action', 'Mở khoá');
       onTrusted(b, () => void ask({ type: 'open' }));
       panel.append(b);
+    } else if (formKind) {
+      const choices = s.forms.filter((f) => f.kind === formKind);
+      if (choices.length === 0) {
+        panel.append(el('div', 'note', formKind === 'card' ? 'Chưa có thẻ nào trong KaiPass. Thêm mục "Thẻ" có số thẻ để điền nhanh.' : 'Chưa có địa chỉ nào trong KaiPass. Thêm mục "Giấy tờ" có trường "Địa chỉ".'));
+        const b = el('button', 'action', 'Mở KaiPass');
+        onTrusted(b, () => void ask({ type: 'open' }));
+        panel.append(b);
+      } else {
+        for (const c of choices) panel.append(formRow(c, () => void fillForm(c, target)));
+      }
+    } else if (aliasHere && !role && !manual) {
+      // Only the address on offer: nothing to sign in with on a sign-up email box.
     } else if (role === 'otp' && items.length === 0 && s.items.length > 0) {
       // Unlocked, and there is a login for this site: it just has no authenticator secret saved.
       panel.append(el('div', 'note', `Tài khoản đã lưu cho ${s.host || 'trang này'} chưa có mã OTP trong KaiPass. Mã gửi qua SMS hoặc email thì nhập tay; mã từ ứng dụng xác thực thì thêm "Mã bí mật OTP" vào tài khoản đó.`));
@@ -486,7 +682,10 @@ declare const __KAIPASS_TEST__: boolean;
       onTrusted(b, () => void ask({ type: 'open' }));
       panel.append(b);
     } else {
-      for (const item of items) panel.append(itemRow(item, () => void fill(item.id)));
+      // A box KaiPass recognises gets the usual fill; any other box gets exactly what was asked for.
+      for (const item of items) {
+        panel.append(itemRow(item, () => void (role || !(target instanceof HTMLInputElement) ? fill(item.id) : fillManual(item.id, target))));
+      }
     }
     mount();
     panel.style.display = 'block';
@@ -661,9 +860,13 @@ declare const __KAIPASS_TEST__: boolean;
       const target = e.composedPath()[0];
       if (target === host) return;
       const role = roleOf(target);
-      if (role) {
+      const other = !role && (formKindOf(target) || signupEmailBox(target));
+      if (role || other) {
         if (field !== target) panel.style.display = 'none';
-        void refresh().then(() => showField(target as HTMLInputElement));
+        void refresh().then(() => {
+          // An email box on a sign-up form only has something to offer when aliases are on.
+          if (role || formKindOf(target) || state?.alias) showField(target as HTMLInputElement);
+        });
       }
     },
     true,
@@ -686,11 +889,24 @@ declare const __KAIPASS_TEST__: boolean;
     (e) => {
       if (!e.isTrusted || e.composedPath()[0] === host) return;
       const target = e.composedPath()[0];
+      const formKind = roleOf(target) ? null : formKindOf(target);
       if (roleOf(target)) {
         void refresh().then(() => {
           showField(target as HTMLInputElement);
-          const wantsNew = roleOf(target) === 'newpassword' && !(target as HTMLInputElement).value;
-          if (state && !state.locked && (state.items.length > 0 || wantsNew)) void openPanel();
+          const wantsNew = roleOf(target) === 'newpassword' && !(target as HTMLInputElement).value && !!state?.prefs.generator;
+          const alias = !!state?.alias && signupEmailBox(target) && !(target as HTMLInputElement).value;
+          if (state && !state.locked && (state.items.length > 0 || wantsNew || alias)) void openPanel();
+        });
+      } else if (formKind) {
+        void refresh().then(() => {
+          showField(target as HTMLInputElement);
+          if (state && !state.locked && state.forms.some((f) => f.kind === formKind)) void openPanel();
+        });
+      } else if (signupEmailBox(target)) {
+        void refresh().then(() => {
+          if (!state?.alias) return;
+          showField(target as HTMLInputElement);
+          if (!(target as HTMLInputElement).value) void openPanel();
         });
       } else if (!e.composedPath().includes(host)) {
         panel.style.display = 'none';
@@ -897,8 +1113,39 @@ declare const __KAIPASS_TEST__: boolean;
     if (field && field.isConnected && (panel.style.display === 'block' || document.activeElement === field)) await openPanel();
     await onPageChange();
   }
+  // ---- filling a box by hand: the keyboard shortcut, or "Điền bằng KaiPass" in the right-click menu ----
+
+  let contextTarget: { box: HTMLInputElement | HTMLTextAreaElement; at: number } | null = null;
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      const t = e.composedPath()[0];
+      if (e.isTrusted && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) contextTarget = { box: t, at: Date.now() };
+    },
+    true,
+  );
+  /** The focused element, looking inside open shadow roots. */
+  const focused = (): Element | null => {
+    let a: Element | null = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a;
+  };
+  function manualFill() {
+    const fromMenu = contextTarget && Date.now() - contextTarget.at < 30_000 ? contextTarget.box : null;
+    contextTarget = null;
+    const active = document.hasFocus() ? focused() : null;
+    const target = fromMenu ?? (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null);
+    if (!target || !target.isConnected || !visible(target)) return;
+    field = target;
+    mount();
+    clearInterval(ticker);
+    ticker = setInterval(place, 200);
+    void openPanel(true);
+  }
+
   chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
     if (msg?.type === 'unlocked') void onUnlocked();
+    if (msg?.type === 'manualFill') manualFill();
   });
   // Also when coming back to this window, in case the message was missed.
   addEventListener('focus', () => state?.locked && void onUnlocked());
