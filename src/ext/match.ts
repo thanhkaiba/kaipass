@@ -1,6 +1,7 @@
 /** Address matching shared by the popup and the background worker. No DOM or chrome.* use here. */
 import { getDomain, getDomainWithoutSuffix } from 'tldts';
 import type { Passkey } from '../lib/passkey';
+import type { Provider } from '../lib/sso';
 
 /** Host name without "www.", or '' for anything that is not a web address. */
 export function hostOf(url: string): string {
@@ -107,6 +108,8 @@ export interface FillEntry {
   logo?: { b?: string; t?: string; h?: string; l?: string };
   /** The item's own matching rule; absent means 'site'. */
   match?: 'host' | 'never';
+  /** Signed into with Google, Facebook…: no password to type, the provider's button to press. */
+  sso?: Provider;
 }
 
 export interface InlinePrefs {
@@ -150,6 +153,8 @@ export interface SuggestItem {
   title: string;
   username: string;
   hasOtp: boolean;
+  /** "Sign in with …": picking it presses that provider's button on the page. */
+  sso?: Provider;
   /** Logo of the site, when it is a well-known one: colours plus an SVG path or a short letter. */
   brand?: { bg: string; ink: string; path: string; letter?: string };
 }
@@ -204,7 +209,14 @@ export type Request =
   | { type: 'captured'; username: string; password: string }
   | { type: 'pendingSave' }
   /** `username`: as the user left it in the card (they may type or correct it there). */
-  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never'; username?: string };
+  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never'; username?: string }
+  /**
+   * A real click on a "Sign in with Google / Facebook…" button, or inside the provider's own sign-in
+   * page or frame. `account`: the account picked there, when the click was on one (Google's chooser).
+   */
+  | { type: 'sso'; provider: Provider; account?: string }
+  /** The user picked a "Sign in with …" login: counts as using it. */
+  | { type: 'ssoUsed'; id: string };
 
 export interface PendingSave {
   host: string;
@@ -214,6 +226,8 @@ export interface PendingSave {
   prompt: SavePrompt;
   /** id of the login being updated */
   id?: string;
+  /** The site was signed into with this provider: saved without a password. */
+  provider?: Provider;
   at: number;
 }
 
@@ -221,6 +235,7 @@ export interface SavePromptReply {
   prompt: SavePrompt | null;
   username?: string;
   host?: string;
+  provider?: Provider;
 }
 
 /** A passkey as the page's card lists it: no key material. */

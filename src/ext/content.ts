@@ -10,6 +10,7 @@
 import { defaultGen, generatePassword } from '../lib/generator';
 import { digitsOf, splitExpiry } from '../lib/forms';
 import { fillPage } from './fill';
+import { PROVIDERS, providerOfButton, providerOfHost, type Provider } from '../lib/sso';
 import type { FillReply, FormChoice, FormValues, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
 
 declare const __KAIPASS_TEST__: boolean;
@@ -180,6 +181,56 @@ declare const __KAIPASS_TEST__: boolean;
     passwordFields().length > 0 ||
     Array.from(document.querySelectorAll('input')).some((el) => roleOf(el) !== null);
 
+  // ---- "Sign in with Google / Facebook…" buttons ----
+
+  const SSO_SELECTOR = 'button, a[href], [role=button], [role=link], input[type=button], input[type=submit]';
+  /** A cheap first look, so pages with thousands of links cost little. */
+  const SSO_HINT = /google|facebook|fb|apple|microsoft|outlook|office|github|twitter|zalo|\bx\b/i;
+  const ssoAttrs = (b: HTMLElement) => `${b.id} ${typeof b.className === 'string' ? b.className : ''} ${b.getAttribute('data-provider') ?? ''}`;
+  /** What a button says: its words, its accessible name, its logo's alt text (each once). */
+  const ssoLabel = (b: HTMLElement) =>
+    [...new Set([b.innerText || b.textContent || '', (b as HTMLInputElement).value ?? '', b.getAttribute('aria-label') ?? '', b.title, ...Array.from(b.querySelectorAll('img[alt]'), (i) => i.getAttribute('alt') ?? '')].map((t) => (t ?? '').replace(/\s+/g, ' ').trim()))]
+      .filter(Boolean)
+      .join(' ');
+  const ssoOf = (b: HTMLElement): Provider | undefined => {
+    const href = b.getAttribute('href') ?? '';
+    if (!SSO_HINT.test(`${b.textContent ?? ''} ${b.getAttribute('aria-label') ?? ''} ${href} ${ssoAttrs(b)} ${b.querySelector('img[alt]')?.getAttribute('alt') ?? ''}`)) return undefined;
+    return providerOfButton(ssoLabel(b), href, ssoAttrs(b));
+  };
+  interface SsoButton {
+    el: HTMLElement;
+    provider: Provider;
+    /** The provider's own frame (Google's button): it cannot be pressed for the user. */
+    frame?: boolean;
+  }
+  function ssoButtons(): SsoButton[] {
+    const out: SsoButton[] = [];
+    const all = document.querySelectorAll<HTMLElement>(SSO_SELECTOR);
+    for (let i = 0; i < all.length && i < 2000; i++) {
+      const p = ssoOf(all[i]);
+      if (p && visible(all[i])) out.push({ el: all[i], provider: p });
+    }
+    for (const f of document.querySelectorAll<HTMLIFrameElement>('iframe[src*="accounts.google.com/gsi/"], iframe[src*="facebook.com/"][src*="login_button"]')) {
+      if (visible(f)) out.push({ el: f, provider: f.src.includes('google.com') ? 'google' : 'facebook', frame: true });
+    }
+    return out;
+  }
+  const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+  /** On a provider's account chooser: the account the click was on. */
+  function accountNear(t: Element): string {
+    const tagged = t.closest('[data-email], [data-identifier]');
+    const named = tagged?.getAttribute('data-email') || tagged?.getAttribute('data-identifier');
+    if (named?.trim()) return named.trim();
+    let n: Element | null = t;
+    for (let d = 0; n && d < 5; d++, n = n.parentElement) {
+      const text = (n as HTMLElement).innerText ?? n.textContent ?? '';
+      if (text.length > 300) break;
+      const m = text.match(EMAIL);
+      if (m) return m[0];
+    }
+    return '';
+  }
+
   // ---- drawing ----
 
   const host = document.createElement('kaipass-ui');
@@ -247,6 +298,7 @@ declare const __KAIPASS_TEST__: boolean;
   .hint { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: none; max-width: calc(100vw - 24px);
     padding: 10px 14px; border-radius: 10px; background: #1b2030; color: #fff; box-shadow: 0 10px 28px rgb(0 0 0 / 30%); }
   .hint b { font: 600 15px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 1px; }
+  .ring { position: fixed; display: none; border: 3px solid #2f6bff; border-radius: 10px; box-shadow: 0 0 0 5px rgb(47 107 255 / 25%); pointer-events: none; }
   .section { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: #5d667a; text-transform: uppercase; letter-spacing: .4px; }
   .alias { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   @media (prefers-color-scheme: dark) {
@@ -269,7 +321,8 @@ declare const __KAIPASS_TEST__: boolean;
 <div class="toast" role="dialog" aria-label="KaiPass"></div>
 <div class="save" role="dialog" aria-label="Lưu vào KaiPass"></div>
 <div class="pk" role="dialog" aria-label="Passkey"></div>
-<div class="hint" role="status"></div>`;
+<div class="hint" role="status"></div>
+<div class="ring"></div>`;
   const LOGO = `<svg viewBox="0 0 512 512" aria-hidden="true"><rect x="116" y="126" width="280" height="260" rx="36" fill="none" stroke="#fff" stroke-width="34"/><circle cx="256" cy="256" r="58" fill="none" stroke="#fff" stroke-width="34"/></svg>`;
   const badge = root.querySelector<HTMLButtonElement>('.badge')!;
   const panel = root.querySelector<HTMLDivElement>('.panel')!;
@@ -332,7 +385,9 @@ declare const __KAIPASS_TEST__: boolean;
       }
     }
     const text = el('span', 'text');
-    text.append(el('span', 'title', item.title || '(không tên)'), el('span', 'user', item.username || (item.hasOtp ? 'Mã OTP' : '')));
+    const sso = item.sso ? PROVIDERS[item.sso].label : '';
+    const sub = sso ? (item.username ? `${sso} · ${item.username}` : `Đăng nhập bằng ${sso}`) : item.username || (item.hasOtp ? 'Mã OTP' : '');
+    text.append(el('span', 'title', item.title || '(không tên)'), el('span', 'user', sub));
     row.append(avatar, text);
     onTrusted(row, onPick);
     return row;
@@ -460,6 +515,52 @@ declare const __KAIPASS_TEST__: boolean;
       void ask({ type: 'flowStep', ...done });
       submitSoon(done, target instanceof HTMLInputElement ? target : null);
     }
+  }
+
+  const ring = root.querySelector<HTMLDivElement>('.ring')!;
+  let ringTimer: ReturnType<typeof setInterval> | undefined;
+  /** Draws a ring around a button of the page for a few seconds (without touching the page). */
+  function pointAt(target: HTMLElement) {
+    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    mount();
+    const started = Date.now();
+    const draw = () => {
+      const r = target.getBoundingClientRect();
+      if (!target.isConnected || Date.now() - started > 6000) {
+        ring.style.display = 'none';
+        clearInterval(ringTimer);
+        return;
+      }
+      Object.assign(ring.style, { display: 'block', left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` });
+    };
+    clearInterval(ringTimer);
+    draw();
+    ringTimer = setInterval(draw, 100);
+  }
+
+  /**
+   * A "Sign in with Google" login picked from the list: press the site's Google button for the user
+   * (`press`: only when this is a real click on the page, which a popup needs), and say which account.
+   */
+  function useSso(item: SuggestItem, press = true) {
+    if (!item.sso) return;
+    panel.style.display = 'none';
+    toast.style.display = 'none';
+    if (press) void ask({ type: 'ssoUsed', id: item.id });
+    const label = PROVIDERS[item.sso].label;
+    const account: (string | [string])[] = item.username ? [' · chọn tài khoản ', [item.username]] : [];
+    const found = isTop ? ssoButtons().find((b) => b.provider === item.sso) : undefined;
+    if (!found) {
+      showHint([`${item.title || 'Trang này'} đăng nhập bằng ${label}`, ...account, `. Bấm nút ${label} của trang.`], 10000);
+      return;
+    }
+    pointAt(found.el);
+    if (found.frame || !press) {
+      showHint([`Bấm nút ${label} được đánh dấu`, ...account], 10000);
+      return;
+    }
+    found.el.click();
+    showHint([`Đang đăng nhập bằng ${label}`, ...account], 8000);
   }
 
   async function copyCode(code: string) {
@@ -691,7 +792,7 @@ declare const __KAIPASS_TEST__: boolean;
     } else {
       // A box KaiPass recognises gets the usual fill; any other box gets exactly what was asked for.
       for (const item of items) {
-        panel.append(itemRow(item, () => void (role || !(target instanceof HTMLInputElement) ? fill(item.id) : fillManual(item.id, target))));
+        panel.append(itemRow(item, () => void (item.sso ? useSso(item) : role || !(target instanceof HTMLInputElement) ? fill(item.id) : fillManual(item.id, target))));
       }
     }
     mount();
@@ -703,12 +804,17 @@ declare const __KAIPASS_TEST__: boolean;
 
   let toastShown = false;
   async function maybeToast() {
-    if (!isTop || toastShown || !hasLoginFields()) return;
+    if (!isTop || toastShown) return;
+    // A page with only "Sign in with Google" buttons is a login page too, for logins kept that way.
+    const fields = hasLoginFields();
+    if (!fields && !ssoButtons().length) return;
     // A sign-up or change-password page is not the place to suggest signing in.
     const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=password]')).filter(visible);
     if (boxes.length && boxes.every((b) => roleOf(b) === 'newpassword')) return;
     const s = await refresh();
-    if (!s || s.locked || !s.prefs.toast || s.items.length === 0 || toastShown) return;
+    if (!s || s.locked || !s.prefs.toast || toastShown) return;
+    const items = fields ? s.items : s.items.filter((i) => i.sso);
+    if (items.length === 0) return;
     toastShown = true;
     toast.replaceChildren();
     const head = el('div', 'head');
@@ -725,18 +831,19 @@ declare const __KAIPASS_TEST__: boolean;
     const addRow = (item: SuggestItem) =>
       list.append(
         itemRow(item, () => {
+          if (item.sso) return useSso(item);
           const first = passwordFields()[0] ?? Array.from(document.querySelectorAll('input')).find((i) => roleOf(i));
           field = first ?? null;
           void fill(item.id);
         }),
       );
     const SHOWN = 4;
-    s.items.slice(0, SHOWN).forEach(addRow);
+    items.slice(0, SHOWN).forEach(addRow);
     toast.append(list);
-    if (s.items.length > SHOWN) {
-      const more = el('button', 'more', `Xem thêm ${s.items.length - SHOWN} tài khoản`);
+    if (items.length > SHOWN) {
+      const more = el('button', 'more', `Xem thêm ${items.length - SHOWN} tài khoản`);
       onTrusted(more, () => {
-        s.items.slice(SHOWN).forEach(addRow);
+        items.slice(SHOWN).forEach(addRow);
         more.remove();
       });
       toast.append(more);
@@ -766,8 +873,9 @@ declare const __KAIPASS_TEST__: boolean;
     const logo = el('span', 'logo');
     logo.innerHTML = LOGO;
     const title = el('span', 'grow');
+    const sso = reply.provider ? PROVIDERS[reply.provider].label : '';
     title.append(
-      el('div', '', reply.prompt === 'update' ? 'Cập nhật mật khẩu trong KaiPass?' : 'Lưu đăng nhập vào KaiPass?'),
+      el('div', '', sso ? `Ghi nhớ: trang này đăng nhập bằng ${sso}?` : reply.prompt === 'update' ? 'Cập nhật mật khẩu trong KaiPass?' : 'Lưu đăng nhập vào KaiPass?'),
       el('div', 'sub', reply.host ?? ''),
     );
     const close = el('button', 'x', '×');
@@ -779,10 +887,10 @@ declare const __KAIPASS_TEST__: boolean;
     const name = el('input', 'who-name');
     name.type = 'text';
     name.value = reply.username ?? '';
-    name.placeholder = 'Tên đăng nhập hoặc email';
+    name.placeholder = sso ? 'Email của tài khoản (không bắt buộc)' : 'Tên đăng nhập hoặc email';
     name.autocomplete = 'off';
     name.spellcheck = false;
-    name.setAttribute('aria-label', 'Tên đăng nhập');
+    name.setAttribute('aria-label', sso ? `Tài khoản ${sso}` : 'Tên đăng nhập');
     // Keystrokes stay with KaiPass: the page's own shortcuts must not react to them.
     for (const type of ['keydown', 'keyup', 'keypress', 'input', 'paste']) name.addEventListener(type, (e) => e.stopPropagation());
     name.addEventListener('keydown', (e) => {
@@ -791,7 +899,9 @@ declare const __KAIPASS_TEST__: boolean;
         answer('save');
       }
     });
-    who.append(el('div', 'who-label', 'Tên đăng nhập'), name, el('div', 'user', '••••••••••'));
+    // A "Sign in with Google" login has no password to show.
+    if (sso) who.append(el('div', 'who-label', `Tài khoản ${sso}`), name);
+    else who.append(el('div', 'who-label', 'Tên đăng nhập'), name, el('div', 'user', '••••••••••'));
     const buttons = el('div', 'buttons');
     const save = el('button', 'action', reply.prompt === 'update' ? 'Cập nhật' : 'Lưu');
     const later = el('button', 'ghost', 'Để sau');
@@ -809,7 +919,7 @@ declare const __KAIPASS_TEST__: boolean;
     mount();
     saveCard.style.display = 'block';
     // Nothing was found to call the account: ask for it straight away.
-    if (!name.value) name.focus({ preventScroll: true });
+    if (!name.value && !sso) name.focus({ preventScroll: true });
   }
 
   const usernameNear = (pw: HTMLInputElement | null, scope: ParentNode): string => {
@@ -877,6 +987,55 @@ declare const __KAIPASS_TEST__: boolean;
     },
     true,
   );
+
+  // ---- noticing "Sign in with Google / Facebook…" ----
+
+  const NOT_A_CHOICE = /close|đóng|cancel|huỷ|hủy|dismiss/i;
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!e.isTrusted) return;
+      const path = e.composedPath();
+      const target = path[0];
+      if (!(target instanceof Element) || path.includes(host)) return;
+      const own = providerOfHost(location.hostname);
+      if (own) {
+        // The provider's own page or frame: its account chooser, or its button placed on a site.
+        const account = accountNear(target);
+        const control = target.closest<HTMLElement>('button, a, [role=button], [role=link], [tabindex]');
+        const closing = control && NOT_A_CHOICE.test(`${control.getAttribute('aria-label') ?? ''} ${control.textContent ?? ''}`);
+        if (account || (!isTop && control && !closing)) void ask({ type: 'sso', provider: own, ...(account ? { account } : {}) });
+        return;
+      }
+      const b = target.closest<HTMLElement>(SSO_SELECTOR);
+      const provider = b ? ssoOf(b) : undefined;
+      if (provider) void ask({ type: 'sso', provider });
+    },
+    true,
+  );
+
+  /**
+   * After a click on "Sign in with Google": the sign-in may go on in a popup or in Google's frame
+   * while this page stays. Ask about saving once the user is back here.
+   */
+  let ssoWaitUntil = 0;
+  const askSsoSave = () => {
+    if (!ssoWaitUntil || Date.now() > ssoWaitUntil || document.visibilityState !== 'visible') return;
+    void ask<SavePromptReply>({ type: 'pendingSave' }).then((reply) => {
+      if (!reply?.prompt || !ssoWaitUntil) return;
+      ssoWaitUntil = 0;
+      showSaveCard(reply);
+    });
+  };
+  function waitForSso() {
+    ssoWaitUntil = Date.now() + 10 * 60_000;
+    // Signed in right here (Google's one-tap frame): no popup to come back from.
+    setTimeout(() => document.hasFocus() && askSsoSave(), __KAIPASS_TEST__ ? 1500 : 5000);
+  }
+  if (isTop) {
+    addEventListener('focus', () => setTimeout(askSsoSave, 300));
+    document.addEventListener('visibilitychange', askSsoSave);
+  }
 
   // ---- events ----
 
@@ -1169,9 +1328,18 @@ declare const __KAIPASS_TEST__: boolean;
     void openPanel(true);
   }
 
-  chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
+  chrome.runtime.onMessage.addListener((msg: { type?: string; id?: string }) => {
     if (msg?.type === 'unlocked') void onUnlocked();
     if (msg?.type === 'manualFill') manualFill();
+    if (msg?.type === 'ssoWait' && isTop) waitForSso();
+    if (msg?.type === 'ssoShow' && isTop && msg.id) {
+      // "Điền" in the toolbar popup on a "Sign in with Google" login: point at the button (the
+      // page has no click of the user's to press it with).
+      void refresh().then((s) => {
+        const item = s?.items.find((i) => i.id === msg.id && i.sso);
+        if (item) useSso(item, false);
+      });
+    }
   });
   // Also when coming back to this window, in case the message was missed.
   addEventListener('focus', () => state?.locked && void onUnlocked());

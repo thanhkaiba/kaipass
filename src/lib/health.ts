@@ -128,7 +128,8 @@ export function vaultHealth(vault: Vault, breaches?: Map<string, number>, now = 
     if (item.password && isWeak(item.password)) issues.push('weak');
     if (reusedWith > 0) issues.push('reused');
     if (item.password && since && now - since > OLD_AFTER_MS) issues.push('old');
-    if (!item.otp && offersTwoFactor(item)) issues.push('no2fa');
+    // Two-step sign-in for a "Sign in with Google" site is set at Google, not on the site.
+    if (!item.otp && !item.signInWith && offersTwoFactor(item)) issues.push('no2fa');
     return { item, issues, reusedWith, since, breaches: seen };
   });
 }

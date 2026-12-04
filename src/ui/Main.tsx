@@ -1,5 +1,6 @@
+import { PROVIDERS } from '../lib/sso';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { currentTab, fillTab, loadView, matchesPage, openInTab, pageScore, saveView, touch, type PageTab } from '../ext/browser';
+import { currentTab, fillTab, loadView, showSsoOnTab, matchesPage, openInTab, pageScore, saveView, touch, type PageTab } from '../ext/browser';
 import { native } from '../lib/android';
 import { isAndroid, isExtension, isPopup } from '../lib/platform';
 import { AndroidSave } from './AndroidSave';
@@ -68,6 +69,7 @@ function matches(item: Item, filter: Filter): boolean {
 }
 
 function subtitle(item: Item): string {
+  if (item.signInWith) return `${PROVIDERS[item.signInWith].label}${item.username ? ` · ${item.username}` : ''}`;
   if (item.username) return item.username;
   const shown = item.fields.find((f) => !f.secret && f.value);
   if (shown) return shown.value;
@@ -318,6 +320,14 @@ export function Main({
 
   const fill = async (item: Item) => {
     if (!tab) return;
+    if (item.signInWith) {
+      // Nothing to type: the page shows which of its buttons to press, and with which account.
+      await showSsoOnTab(tab, item).catch(() => {});
+      used(item.id);
+      toast(`Đăng nhập bằng ${PROVIDERS[item.signInWith].label}${item.username ? ` (${item.username})` : ''}: bấm nút được đánh dấu trên trang`);
+      setTimeout(() => window.close(), 1800);
+      return;
+    }
     try {
       const r = await fillTab(tab, item);
       if (r.username || r.password || r.otp) used(item.id);

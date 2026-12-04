@@ -5,6 +5,7 @@
  */
 import { Session, storedMeta } from '../lib/session';
 import type { ItemDraft } from '../lib/vault';
+import type { Provider } from '../lib/sso';
 import { cleanupExpiredShares } from '../lib/share';
 import { keepPasskey, type PasskeyToKeep } from '../lib/passkeyKeep';
 import { writeFillIndex } from './browser';
@@ -58,6 +59,8 @@ export interface LoginToSave {
   origin: string;
   username: string;
   password: string;
+  /** Signed into with Google, Facebook…: kept as that, without a password. */
+  provider?: Provider;
 }
 
 export async function saveLogin(password: string, login: LoginToSave): Promise<void> {
@@ -77,6 +80,7 @@ export async function saveLogin(password: string, login: LoginToSave): Promise<v
           tags: [],
           favorite: false,
           folderId: '',
+          ...(login.provider ? { signInWith: login.provider } : {}),
         };
     session.vault.upsert(draft);
     await session.commit();

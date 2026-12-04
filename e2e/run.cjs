@@ -918,6 +918,8 @@ async function featuresFlow(browser) {
   await p2.getByText('Mã khẩn cấp không đúng').waitFor();
   check('mã khẩn cấp sai bị từ chối', true);
   await p2.getByLabel('Trang truy cập khẩn cấp').setInputFiles(kitPath);
+  // Reading the page is asynchronous: wait for the code to arrive in the box.
+  for (let i = 0; i < 50 && (await p2.getByLabel('Mã khẩn cấp').inputValue()) !== code; i++) await p2.waitForTimeout(100);
   check('chọn trang khẩn cấp đã lưu: tự điền mã', (await p2.getByLabel('Mã khẩn cấp').inputValue()) === code);
   await shot(p2, '23-emergency-open');
   await p2.getByRole('button', { name: 'Mở vault' }).click();
@@ -933,6 +935,24 @@ async function featuresFlow(browser) {
   await page.getByText('Đã thu hồi mã của Mẹ').waitFor();
   check('thu hồi: không còn ai trong danh sách', (await page.getByRole('button', { name: 'Thu hồi mã của Mẹ' }).count()) === 0);
   await page.getByRole('button', { name: 'Đóng' }).click();
+
+  // ---- "Sign in with Google": no password, the account at Google ----
+  await page.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Đăng nhập' }).click();
+  await page.getByLabel('Tên', { exact: true }).fill('Notion');
+  await page.getByLabel('Cách đăng nhập').selectOption('google');
+  check('chọn "Đăng nhập bằng Google": ẩn ô mật khẩu, hỏi tài khoản Google', (await page.getByLabel('Mật khẩu', { exact: true }).count()) === 0 && (await page.getByLabel('Tài khoản Google').count()) === 1);
+  await page.getByLabel('Tài khoản Google').fill('me@gmail.com');
+  await page.getByLabel('Địa chỉ web').fill('https://www.notion.so');
+  await shot(page, '24-sign-in-with');
+  await page.getByRole('button', { name: 'Lưu' }).click();
+  await page.locator('.detail-title h2', { hasText: 'Notion' }).waitFor();
+  check('xem mục: "Đăng nhập bằng Google" và tài khoản', (await page.getByTestId('sign-in-with').textContent()).includes('Đăng nhập bằng Google') && (await page.getByText('me@gmail.com').count()) > 0);
+  check('danh sách: ghi Google cạnh tài khoản', (await page.locator('.item', { hasText: 'Notion' }).textContent()).includes('Google · me@gmail.com'));
+  await page.getByRole('button', { name: 'Sửa' }).first().click();
+  await page.getByLabel('Cách đăng nhập').selectOption('');
+  check('đổi về "Mật khẩu": hiện lại ô mật khẩu', (await page.getByLabel('Mật khẩu', { exact: true }).count()) === 1 && (await page.getByLabel('Tên đăng nhập').count()) === 1);
+  await page.getByRole('button', { name: 'Huỷ' }).click();
 
   check('không có lỗi trong console', problems.length === 0, problems.join(' | '));
   await ctx.close();

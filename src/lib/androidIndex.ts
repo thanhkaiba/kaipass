@@ -38,6 +38,8 @@ export function androidEntries(vault: Vault): AndroidEntry[] {
   for (const i of vault.items()) {
     if (i.trashed || i.type !== 'login') continue;
     if (!i.username && !i.password && !i.otp && !i.passkey) continue;
+    // "Sign in with Google": nothing to type into the site's boxes.
+    if (i.signInWith && !i.password && !i.otp && !i.passkey) continue;
     // "Do not suggest": nothing to fill, only the passkey (which the site itself asks for) stays.
     if (i.match === 'never' && !i.passkey) continue;
     const urls = i.match === 'never' ? [] : addressesOf(i);

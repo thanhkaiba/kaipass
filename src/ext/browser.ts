@@ -66,6 +66,11 @@ export async function fillTab(tab: PageTab, item: Item): Promise<FillResult & { 
   return total;
 }
 
+/** A "Sign in with Google" login: the page points at its Google button and names the account. */
+export async function showSsoOnTab(tab: PageTab, item: Item): Promise<void> {
+  await chrome.tabs.sendMessage(tab.id, { type: 'ssoShow', id: item.id }, { frameId: 0 });
+}
+
 /** A screenshot of what the page's tab shows (the toolbar popup itself is not in it). */
 export async function captureTab(tab: PageTab): Promise<Blob> {
   const { windowId } = await chrome.tabs.get(tab.id);
@@ -202,6 +207,7 @@ export async function writeFillIndex(vault: Vault): Promise<void> {
       modified: i.modified,
       logo: logos[i.id],
       ...(i.match === 'host' ? { match: 'host' as const } : {}),
+      ...(i.signInWith ? { sso: i.signInWith } : {}),
     });
   }
   // Passkeys go out before the logins: pages are told "unlocked" when the login list appears.

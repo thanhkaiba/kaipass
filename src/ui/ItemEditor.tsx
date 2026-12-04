@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { PROVIDER_IDS, PROVIDERS, type Provider } from '../lib/sso';
 import { normalizeOtp } from '../lib/totp';
 import type { OtpAccount } from '../lib/qr';
 import type { Folder, ItemDraft, ItemField, UrlMatch } from '../lib/vault';
@@ -145,16 +146,45 @@ export function ItemEditor({
         <TextInput label="Tên" value={d.title} onChange={(title) => set({ title })} autoFocus={!initial.id} />
         {d.type === 'login' && (
           <>
-            <TextInput label="Tên đăng nhập" value={d.username} onChange={(username) => set({ username })} />
-            <SecretInput
-              label="Mật khẩu"
-              value={d.password}
-              onChange={(password) => set({ password })}
-              autoComplete="new-password"
-              mono
-              extra={<IconButton icon="dice" label="Tạo mật khẩu" pressed={gen} onClick={() => setGen(!gen)} />}
+            <div className="field">
+              <label htmlFor="sign-in-with" className="row-label">
+                Cách đăng nhập
+              </label>
+              <select
+                id="sign-in-with"
+                value={d.signInWith ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value as Provider | '';
+                  set({ signInWith: v || undefined });
+                  if (v) setGen(false);
+                }}
+              >
+                <option value="">Mật khẩu</option>
+                {PROVIDER_IDS.map((p) => (
+                  <option key={p} value={p}>
+                    Đăng nhập bằng {PROVIDERS[p].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <TextInput
+              label={d.signInWith ? `Tài khoản ${PROVIDERS[d.signInWith].label}` : 'Tên đăng nhập'}
+              value={d.username}
+              onChange={(username) => set({ username })}
+              placeholder={d.signInWith ? 'Email hoặc tên tài khoản dùng để đăng nhập' : undefined}
             />
-            {gen && (
+            {/* A site signed into with Google has no password of its own; one kept from before stays visible. */}
+            {(!d.signInWith || d.password) && (
+              <SecretInput
+                label="Mật khẩu"
+                value={d.password}
+                onChange={(password) => set({ password })}
+                autoComplete="new-password"
+                mono
+                extra={d.signInWith ? undefined : <IconButton icon="dice" label="Tạo mật khẩu" pressed={gen} onClick={() => setGen(!gen)} />}
+              />
+            )}
+            {gen && !d.signInWith && (
               <Generator
                 onUse={(password) => {
                   set({ password });

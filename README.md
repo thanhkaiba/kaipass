@@ -22,6 +22,9 @@ bạn. Không có server, không có phí hằng tháng.
 - **Mật khẩu cũ:** mỗi lần đổi mật khẩu, bản cũ được giữ lại trong mục ("Mật khẩu cũ" → Xem), bấm
   **Dùng lại** nếu đổi nhầm.
 - **Truy cập khẩn cấp:** cho người bạn tin cậy mở được vault nếu bạn gặp chuyện (xem bên dưới).
+- **Đăng nhập bằng Google, Facebook, Apple, Microsoft, GitHub, X, Zalo:** với trang bạn không có
+  mật khẩu riêng mà đăng nhập qua tài khoản khác, chọn *Cách đăng nhập* trong ô sửa mục. KaiPass nhớ
+  trang đó dùng nút nào và tài khoản nào (hữu ích khi bạn có nhiều tài khoản Google).
 - Đồng bộ qua Google Drive, tự gộp khi hai thiết bị cùng sửa. Mất mạng vẫn xem và sửa được.
 - Có app riêng cho macOS, Windows, Linux và Android (APK, tự điền mật khẩu và OTP vào mọi app
   và trình duyệt). iPhone cài bản web như một app (PWA).
@@ -132,6 +135,13 @@ Dùng cho Chrome, Edge, Brave trên Mac, Windows, Linux.
   ô → **Điền bằng KaiPass**, hoặc đứng trong ô rồi bấm `Alt+Shift+K` (đổi ở
   `chrome://extensions/shortcuts`). Chọn tài khoản là điền tên đăng nhập vào ô đó (và mật khẩu vào ô
   mật khẩu kế tiếp), hoặc mật khẩu nếu đó là ô mật khẩu.
+- **Đăng nhập bằng Google / Facebook…:** bấm nút "Continue with Google", "Đăng nhập bằng Zalo"…
+  của một trang chưa lưu thì, khi bạn quay lại trang đó (sau cửa sổ bật lên hoặc sau khi chuyển
+  trang), KaiPass hỏi **Ghi nhớ: trang này đăng nhập bằng Google?** kèm tài khoản bạn đã chọn ở màn
+  hình chọn tài khoản của Google (gõ hoặc sửa được). Lần sau, thẻ gợi ý ghi *Google ·
+  ten@gmail.com*; chọn là KaiPass bấm nút Google của trang và nhắc chọn đúng tài khoản. Nút Google
+  nằm trong khung của Google (One Tap) thì KaiPass khoanh nút đó lại để bạn bấm. Mục loại này không
+  có mật khẩu, không bị kiểm tra sức khoẻ mật khẩu và không có mặt trong tự điền của Android.
 - **Thẻ và địa chỉ:** ở form thanh toán và form giao hàng, bấm vào ô số thẻ hay ô địa chỉ là KaiPass
   gợi ý các mục *Thẻ* (có trường "Số thẻ") và *Giấy tờ* (có trường "Địa chỉ") đã lưu: điền chủ thẻ,
   số thẻ, hạn (kể cả dạng hai ô chọn tháng / năm), CVV; hoặc họ tên, địa chỉ, điện thoại, email.

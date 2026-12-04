@@ -13,6 +13,7 @@ import { otpFromQrText } from './qr';
 import { buildKit, extractKey } from './recoveryKit';
 import { b64url as pk64, createPasskey, rpIdAllowed, signWithPasskey, unb64url } from './passkey';
 import { Vault, WrongPasswordError, type ItemDraft } from './vault';
+import { parseProvider, providerOfButton, providerOfHost } from './sso';
 
 const draft = (over: Partial<Parameters<Vault['upsert']>[0]> = {}) => ({
   type: 'login' as const,
@@ -795,5 +796,49 @@ describe('emergency access', () => {
     expect(html).toContain('Mẹ &lt;3');
     expect(html).toContain('Trình quản lý tài khoản không hoạt động');
     expect(kitFileName('Anh Hai Đức')).toBe('KaiPass-khan-cap-Anh-Hai-Duc.html');
+  });
+});
+
+describe('sign in with Google / Facebook…', () => {
+  it('keeps the provider in the vault, not among the custom fields', async () => {
+    const v = await Vault.create('pw');
+    const id = v.upsert(draft({ title: 'Notion', username: 'me@gmail.com', password: '', signInWith: 'google' }));
+    const again = await Vault.open(await v.save(), 'pw');
+    const item = again.item(id)!;
+    expect(item.signInWith).toBe('google');
+    expect(item.fields).toEqual([]);
+    again.upsert({ ...item, signInWith: undefined });
+    expect(again.item(id)!.signInWith).toBeUndefined();
+  });
+
+  it('reads the provider names other KeePass apps may have written', () => {
+    expect(parseProvider('Google')).toBe('google');
+    expect(parseProvider(' facebook ')).toBe('facebook');
+    expect(parseProvider('Twitter')).toBe('x');
+    expect(parseProvider('Myspace')).toBeUndefined();
+    expect(parseProvider('')).toBeUndefined();
+    expect(providerOfHost('accounts.google.com')).toBe('google');
+    expect(providerOfHost('www.facebook.com')).toBe('facebook');
+    expect(providerOfHost('notion.so')).toBeUndefined();
+  });
+
+  it('recognises sign-in buttons and nothing else', () => {
+    expect(providerOfButton('Continue with Google')).toBe('google');
+    expect(providerOfButton('Đăng nhập bằng Facebook')).toBe('facebook');
+    expect(providerOfButton('Tiếp tục với Zalo')).toBe('zalo');
+    expect(providerOfButton('Sign in with Apple')).toBe('apple');
+    expect(providerOfButton('Google')).toBe('google');
+    expect(providerOfButton('', 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x')).toBe('google');
+    expect(providerOfButton('', 'https://www.facebook.com/v19.0/dialog/oauth?client_id=1')).toBe('facebook');
+    expect(providerOfButton('', '/auth/github')).toBe('github');
+    expect(providerOfButton('Log in with X')).toBe('x');
+    expect(providerOfButton('', '', 'btn-google social-login')).toBe('google');
+    // Not sign-in buttons.
+    expect(providerOfButton('Get it on Google Play')).toBeUndefined();
+    expect(providerOfButton('Follow us on Facebook', 'https://facebook.com/acme')).toBeUndefined();
+    expect(providerOfButton('Facebook', 'https://www.facebook.com/acme')).toBeUndefined();
+    expect(providerOfButton('Xem trên YouTube')).toBeUndefined();
+    expect(providerOfButton('Next')).toBeUndefined();
+    expect(providerOfButton('Box')).toBeUndefined();
   });
 });

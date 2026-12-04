@@ -8,6 +8,7 @@
  */
 import * as brandData from '../icons/brands';
 import { brandFor, inkOn, resolveOverride } from '../lib/brandMatch';
+import { providerOfHost } from '../lib/sso';
 import { parseOtp, totp } from '../lib/totp';
 import { bumpUsage, lastTouched, readUsage } from '../lib/usage';
 import { stillInUse } from './browser';
@@ -172,6 +173,9 @@ async function setFlow(tabId: number, flow: Flow): Promise<void> {
 // ---- saving logins typed into pages ----
 
 const PENDING_FOR_MS = 3 * 60_000;
+/** Signing in with Google can take longer: choosing the account, its own two-step check. */
+const SSO_PENDING_FOR_MS = 10 * 60_000;
+const expired = (p: PendingSave) => Date.now() - p.at > (p.provider ? SSO_PENDING_FOR_MS : PENDING_FOR_MS);
 type PendingMap = Record<string, PendingSave & { lastUsername?: string }>;
 
 async function pendingMap(): Promise<PendingMap> {
@@ -182,7 +186,7 @@ async function setPending(tabId: number, value: (PendingSave & { lastUsername?: 
   const map = await pendingMap();
   if (value) map[tabId] = value;
   else delete map[tabId];
-  for (const [k, v] of Object.entries(map)) if (Date.now() - v.at > PENDING_FOR_MS) delete map[k];
+  for (const [k, v] of Object.entries(map)) if (expired(v)) delete map[k];
   await chrome.storage.session.set({ [PENDING_KEY]: map });
 }
 
@@ -194,7 +198,8 @@ async function neverSave(): Promise<string[]> {
 /** `name`: the saved login's username, when the capture had none and is taken as that login. */
 async function judge(host: string, username: string, password: string): Promise<{ prompt: PendingSave['prompt'] | null; id?: string; name?: string }> {
   if (!password || !(await prefs(host)).save) return { prompt: null };
-  const entries = await entriesFor(host);
+  // "Sign in with Google" logins have no password to compare or update.
+  const entries = (await entriesFor(host)).filter((e) => !e.sso || e.password);
   const same = entries.filter((e) => e.username.toLowerCase() === username.toLowerCase());
   if (same.some((e) => e.password === password)) return { prompt: null };
   // A username-less capture matching a saved password is also nothing new.
@@ -232,6 +237,7 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
           title: e.title,
           username: e.username,
           hasOtp: !!e.otp,
+          ...(e.sso ? { sso: e.sso } : {}),
           brand: b ? { bg: `#${b.hex}`, ink: inkOn(b.hex), path: b.path, letter: b.letter } : undefined,
         };
       }),
@@ -375,18 +381,63 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     return { prompt: verdict.prompt, username: username || verdict.name || '', host } satisfies SavePromptReply;
   }
 
+  if (req.type === 'sso') {
+    // Where the user is signing in: the tab's page, also when the click was in Google's frame on it.
+    const site = hostOf(sender.tab.url ?? sender.url ?? '');
+    const account = (req.account ?? '').trim().slice(0, 256);
+    if (!site) return undefined;
+    if (providerOfHost(site)) {
+      // On the provider's own sign-in page (this tab after a redirect, or a popup opened by the
+      // site's tab): it only tells which account was chosen.
+      if (!account) return undefined;
+      const map = await pendingMap();
+      for (const id of [tabId, sender.tab.openerTabId]) {
+        const p = id !== undefined ? map[id] : undefined;
+        if (p?.provider === req.provider && !expired(p)) await setPending(id!, { ...p, username: account, at: Date.now() });
+      }
+      return undefined;
+    }
+    if (!(await unlocked()) || !(await prefs(site)).save) return undefined;
+    // Already saved for this site with this provider: nothing to ask.
+    if ((await entriesFor(site)).some((e) => e.sso === req.provider)) return undefined;
+    // The account used with this provider on other sites is the likely one here too.
+    const all = ((await chrome.storage.session.get(FILL_INDEX_KEY))[FILL_INDEX_KEY] ?? []) as FillEntry[];
+    const usage = await readUsage();
+    const usual = all
+      .filter((e) => e.sso === req.provider && e.username)
+      .sort((a, b) => lastTouched(usage, b.id, b.modified) - lastTouched(usage, a.id, a.modified))[0]?.username;
+    await setPending(tabId, {
+      host: site,
+      origin: new URL(sender.tab.url ?? sender.url!).origin,
+      username: account || usual || '',
+      password: '',
+      provider: req.provider,
+      prompt: 'new',
+      at: Date.now(),
+    });
+    // The sign-in may happen in a popup or a frame, leaving this page where it is: let it ask
+    // once the user is back.
+    void chrome.tabs.sendMessage(tabId, { type: 'ssoWait' }, { frameId: 0 }).catch(() => {});
+    return undefined;
+  }
+
+  if (req.type === 'ssoUsed') {
+    if (host && (await entriesFor(host)).some((e) => e.id === req.id && e.sso)) void bumpUsage(req.id);
+    return undefined;
+  }
+
   if (req.type === 'pendingSave') {
     const p = (await pendingMap())[tabId];
-    if (!p || !p.password || p.host !== host || Date.now() - p.at > PENDING_FOR_MS || !(await unlocked())) {
+    if (!p || !(p.password || p.provider) || p.host !== host || expired(p) || !(await unlocked())) {
       return { prompt: null } satisfies SavePromptReply;
     }
-    return { prompt: p.prompt, username: p.username, host: p.host } satisfies SavePromptReply;
+    return { prompt: p.prompt, username: p.username, host: p.host, ...(p.provider ? { provider: p.provider } : {}) } satisfies SavePromptReply;
   }
 
   if (req.type === 'saveAnswer') {
     const p = (await pendingMap())[tabId];
     await setPending(tabId, undefined);
-    if (!p || !p.password || p.host !== host) return { ok: false };
+    if (!p || !(p.password || p.provider) || p.host !== host) return { ok: false };
     if (req.action === 'never') {
       const list = await neverSave();
       if (!list.includes(host)) await chrome.storage.local.set({ [NEVER_SAVE_KEY]: [...list, host] });
@@ -398,7 +449,9 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     let login = p;
     if (typeof req.username === 'string') {
       const username = req.username.trim().slice(0, 256);
-      if (username !== p.username) {
+      if (p.provider) {
+        login = { ...p, username };
+      } else if (username !== p.username) {
         // A name typed or changed in the card: work out again which login it is, so a different
         // account becomes a new login instead of overwriting the one the card was about.
         const verdict = await judge(host, username, p.password);
@@ -469,7 +522,7 @@ chrome.runtime.onMessage.addListener((req: Request, sender, reply) => {
   } else {
     work = handle(req, sender);
   }
-  if ((req.type === 'captured' || req.type === 'sawUsername') && tabId !== undefined) {
+  if ((req.type === 'captured' || req.type === 'sawUsername' || req.type === 'sso') && tabId !== undefined) {
     inFlight.set(tabId, work);
     void work.finally(() => inFlight.get(tabId) === work && inFlight.delete(tabId));
   }

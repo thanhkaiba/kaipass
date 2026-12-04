@@ -1,3 +1,4 @@
+import { PROVIDERS } from '../lib/sso';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Drive } from '../lib/drive';
 import type { Item, Vault } from '../lib/vault';
@@ -168,7 +169,7 @@ export function ItemView({
     if (fileInput.current) fileInput.current.value = '';
   };
 
-  const hasMain = item.username || item.password || item.otp || item.url || item.fields.length > 0 || !!item.passkey;
+  const hasMain = !!item.signInWith || item.username || item.password || item.otp || item.url || item.fields.length > 0 || !!item.passkey;
 
   return (
     <div className="detail">
@@ -241,7 +242,15 @@ export function ItemView({
 
       {hasMain && (
         <section className="card">
-          <Row label="Tên đăng nhập" value={item.username} />
+          {item.signInWith && (
+            <div className="row" data-testid="sign-in-with">
+              <div className="row-main">
+                <div className="row-label">Cách đăng nhập</div>
+                <div className="row-value">Đăng nhập bằng {PROVIDERS[item.signInWith].label}</div>
+              </div>
+            </div>
+          )}
+          <Row label={item.signInWith ? `Tài khoản ${PROVIDERS[item.signInWith].label}` : 'Tên đăng nhập'} value={item.username} />
           <Row label="Mật khẩu" value={item.password} secret />
           {item.otp && (
             <div className="row">

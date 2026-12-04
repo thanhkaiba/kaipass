@@ -88,6 +88,11 @@ const PAGES = {
   '/shipping': `<h1>Giao hàng</h1><form><input name="fullname" autocomplete="name"><textarea name="address" autocomplete="street-address"></textarea><input name="phone" autocomplete="tel"></form>`,
   '/odd': `<p>Mã nhân viên</p><input name="field1"><p>Ghi chú</p><input name="field2">`,
   '/low': `<form style="margin-top:420px"><input name="email" type="email" autocomplete="username"><input name="pass" type="password"></form>`,
+  // "Sign in with Google / Zalo": sso.test and id.zalo.me are this server (see --host-resolver-rules).
+  '/sso': `<h1>Sign in to Acme</h1><p style="margin-top:160px"><button type="button" id="g">Continue with Google</button></p><p><a id="z" href="http://id.zalo.me:${PORT}/oauth/authorize?app=acme">Đăng nhập bằng Zalo</a></p><p><a href="#" id="f">Follow us on Facebook</a></p>
+    <script>document.getElementById('g').addEventListener('click', () => { document.body.dataset.clicked = 'google'; window.open('/popup-close', 'google', 'width=420,height=520'); });</script>`,
+  '/popup-close': `<p>Signing in…</p><script>setTimeout(() => window.close(), 300)</script>`,
+  '/oauth/authorize': `<h1>Chọn tài khoản</h1><div role="button" tabindex="0" data-email="me@zalo.test" onclick="location.href='http://sso.test:${PORT}/welcome'">Me<br>me@zalo.test</div>`,
   '/frame': `<p>Trang chứa khung của site khác</p><iframe src="http://127.0.0.1:${PORT}/login" width="400" height="200"></iframe>`,
 };
 
@@ -143,7 +148,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     headless: true,
     viewport: { width: 400, height: 600 },
     deviceScaleFactor: Number(process.env.SHOT_SCALE || 1),
-    args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`],
+    args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`, '--host-resolver-rules=MAP sso.test 127.0.0.1, MAP id.zalo.me 127.0.0.1'],
   });
   try {
     const site = await ctx.newPage();
@@ -446,6 +451,59 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await waitIndex((list) => list.some((e) => e.password === 'pw-bob-2'));
     const bob2 = (await fillIndex()).filter((e) => e.hosts.includes('127.0.0.1'));
     check('cập nhật mật khẩu, không tạo mục trùng', bob2.length === 1 && bob2[0].password === 'pw-bob-2');
+
+    // ---- "Sign in with Google / Zalo…": remembered without a password ----
+    const sso = `http://sso.test:${PORT}`;
+    await site.goto(`${sso}/sso`);
+    await site.locator('#z').click();
+    await site.waitForURL(/id\.zalo\.me.*\/oauth\/authorize/);
+    await site.getByText('me@zalo.test').click();
+    await site.waitForURL(/sso\.test.*\/welcome$/);
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    const zaloName = saveCard.getByRole('textbox', { name: 'Tài khoản Zalo' });
+    check(
+      'bấm "Đăng nhập bằng Zalo" (chuyển trang): về lại thì hỏi ghi nhớ, đúng tài khoản đã chọn',
+      (await saveCard.textContent()).includes('đăng nhập bằng Zalo') && (await zaloName.inputValue()) === 'me@zalo.test' && !(await saveCard.textContent()).includes('•'),
+      `${await saveCard.textContent()} / ${await zaloName.inputValue()}`,
+    );
+    if (shots) await site.screenshot({ path: join(shots, 'sso-save.png') });
+    await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await waitIndex((list) => list.some((e) => e.sso === 'zalo'));
+    const zalo = (await fillIndex()).filter((e) => e.sso === 'zalo');
+    check('lưu: mục "Đăng nhập bằng Zalo" không có mật khẩu, đúng trang', zalo.length === 1 && zalo[0].password === '' && zalo[0].username === 'me@zalo.test' && zalo[0].hosts.includes('sso.test'), JSON.stringify(zalo));
+
+    await site.goto(`${sso}/sso`);
+    await site.locator('#g').click();
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('bấm "Continue with Google" (cửa sổ bật lên): hỏi ghi nhớ', (await saveCard.textContent()).includes('đăng nhập bằng Google'), await saveCard.textContent());
+    await saveCard.getByRole('textbox', { name: 'Tài khoản Google' }).fill('me@gmail.test');
+    await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await waitIndex((list) => list.some((e) => e.sso === 'google'));
+    const google = (await fillIndex()).filter((e) => e.sso === 'google');
+    check('gõ tên tài khoản trong thẻ rồi lưu', google.length === 1 && google[0].username === 'me@gmail.test' && google[0].password === '', JSON.stringify(google));
+
+    await site.goto(`${sso}/sso`);
+    await site.evaluate(() => delete document.body.dataset.clicked);
+    await ui.locator('.toast').waitFor({ state: 'visible', timeout: 10000 });
+    const ssoToast = await ui.locator('.toast').textContent();
+    check('trang chỉ có nút Google/Zalo vẫn hiện thẻ gợi ý, ghi rõ cách đăng nhập', ssoToast.includes('Google · me@gmail.test') && ssoToast.includes('Zalo · me@zalo.test'), ssoToast);
+    if (shots) await site.screenshot({ path: join(shots, 'sso-suggest.png') });
+    await site.locator('#f').click();
+    await site.waitForTimeout(2500);
+    check('bấm "Follow us on Facebook" không bị coi là đăng nhập', !(await saveCard.isVisible()));
+    await ui.locator('.toast .row', { hasText: 'Google' }).click();
+    await site.waitForFunction(() => document.body.dataset.clicked === 'google', null, { timeout: 5000 }).catch(() => {});
+    check('chọn mục Google: KaiPass bấm nút Google của trang', (await site.evaluate(() => document.body.dataset.clicked)) === 'google');
+    check('chọn mục Google: nhắc chọn đúng tài khoản', ((await ui.locator('.hint').textContent()) ?? '').includes('me@gmail.test'), await ui.locator('.hint').textContent());
+    await site.waitForTimeout(2500);
+    check('đã lưu rồi thì không hỏi lại', !(await saveCard.isVisible()));
+    await site.bringToFront();
+
+    await ext.getByText('Zalo · me@zalo.test').first().click();
+    await ext.getByTestId('sign-in-with').waitFor({ timeout: 5000 });
+    check('xem mục: ghi "Đăng nhập bằng Zalo" và tài khoản', (await ext.getByTestId('sign-in-with').textContent()).includes('Đăng nhập bằng Zalo') && (await ext.getByText('Tài khoản Zalo').count()) > 0);
+    const back = ext.getByRole('button', { name: 'Quay lại danh sách' });
+    if (await back.isVisible()) await back.click();
 
     // ---- a strong password suggested wherever a new one is asked for ----
     await site.goto(`${ip}/register`);

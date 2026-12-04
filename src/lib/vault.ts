@@ -1,6 +1,7 @@
 import type * as K from 'kdbxweb';
 import { kdbxweb } from './kx';
 import { PASSKEY_FIELDS, type Passkey } from './passkey';
+import { parseProvider, PROVIDERS, SIGN_IN_FIELD, type Provider } from './sso';
 
 export type ItemType = 'login' | 'card' | 'identity' | 'note';
 
@@ -36,6 +37,8 @@ export interface ItemDraft {
    * 'host' only on exactly the saved host names, 'never' not at all.
    */
   match?: UrlMatch;
+  /** "Sign in with Google…": the site has no password of its own; `username` is the account there. */
+  signInWith?: Provider;
 }
 
 export type UrlMatch = 'site' | 'host' | 'never';
@@ -258,7 +261,7 @@ export class Vault {
         ? { credentialId, privateKeyPem: pk('privateKeyPem'), rpId: pk('rpId'), username: pk('username'), userHandle: pk('userHandle') }
         : undefined;
     for (const [name, value] of e.fields) {
-      if (STD.includes(name) || name === OTP || name.startsWith('KPEX_PASSKEY_')) continue;
+      if (STD.includes(name) || name === OTP || name === SIGN_IN_FIELD || name.startsWith('KPEX_PASSKEY_')) continue;
       fields.push({ name, value: text(value), secret: typeof value !== 'string' });
     }
     const attachments: Attachment[] = [];
@@ -267,6 +270,7 @@ export class Vault {
     }
     const parent = e.parentGroup;
     const match = e.customData?.get(MATCH_KEY)?.value;
+    const signInWith = parseProvider(text(e.fields.get(SIGN_IN_FIELD)));
     return {
       id: e.uuid.id,
       type,
@@ -279,6 +283,7 @@ export class Vault {
       fields,
       passkey,
       ...(match === 'host' || match === 'never' ? { match } : {}),
+      ...(signInWith ? { signInWith } : {}),
       tags: tags.filter((t) => !RESERVED_TAGS.has(t)),
       favorite: tags.includes(FAV_TAG),
       folderId: parent && parent !== this.root ? parent.uuid.id : '',
@@ -317,6 +322,7 @@ export class Vault {
     e.fields.set('URL', d.url.trim());
     e.fields.set('Notes', d.notes);
     if (d.otp.trim()) e.fields.set(OTP, P.fromString(d.otp.trim()));
+    if (d.signInWith && d.type === 'login') e.fields.set(SIGN_IN_FIELD, PROVIDERS[d.signInWith].label);
     if (d.passkey) {
       // The fields KeePassXC keeps a passkey in, so the file stays usable there.
       e.fields.set(PASSKEY_FIELDS.credentialId, P.fromString(d.passkey.credentialId));
@@ -325,7 +331,7 @@ export class Vault {
       e.fields.set(PASSKEY_FIELDS.username, d.passkey.username);
       e.fields.set(PASSKEY_FIELDS.userHandle, P.fromString(d.passkey.userHandle));
     }
-    const used = new Set<string>([...STD, OTP, ...Object.values(PASSKEY_FIELDS)]);
+    const used = new Set<string>([...STD, OTP, SIGN_IN_FIELD, ...Object.values(PASSKEY_FIELDS)]);
     for (const f of d.fields) {
       const base = f.name.trim();
       if (!base || !f.value) continue;
@@ -382,6 +388,7 @@ export class Vault {
       otp: old.otp,
       fields: old.fields,
       passkey: old.passkey ?? now.passkey,
+      signInWith: old.signInWith,
     });
   }
 
