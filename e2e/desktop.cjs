@@ -203,6 +203,13 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await settings.getByText('Claude Code 9.9.9 · chưa đăng nhập').waitFor();
     check('Claude Code: thấy lệnh claude trên máy, báo rõ khi chưa đăng nhập', true);
     await settings.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await settings.getByLabel('Token Claude Code').fill('not a token');
+    await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
+    check('Claude Code: token sai dạng bị chặn ngay', await settings.getByText('Token không đúng dạng').isVisible());
+    await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-revoked-token');
+    await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
+    const refused = await settings.getByText('Claude Code không nhận token này', { exact: false }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+    check('Claude Code: token đã thu hồi không được lưu (thử một yêu cầu thật, không tin auth status)', refused && (await settings.getByText('Không dùng: theo đăng nhập sẵn').isVisible()));
     await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-test-token');
     await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
     const tokenSaved = await settings
@@ -232,6 +239,27 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await page.getByRole('button', { name: 'Thêm 2 mục' }).click();
     await page.getByText('Đã thêm 2 mục').waitFor();
     check('Claude Code: thêm được các mục tách ra', (await page.locator('.item-title').allTextContents()).includes('Shopee'));
+
+    // How Claude Code's failures reach the user (claude.cjs directly, with the stand-in command).
+    {
+      const claude = require('../desktop/claude.cjs');
+      const saved = { ...process.env };
+      Object.assign(process.env, fakeClaude, { FAKE_CLAUDE_LOGGED_IN: '1' });
+      const req = { system: 's', text: 't', schema: { type: 'object' }, model: 'claude-opus-5-5', token: '' };
+      const said = (extra) => {
+        Object.assign(process.env, extra);
+        return claude.run(req).then(() => '', (e) => e.message).finally(() => {
+          for (const k of Object.keys(extra)) delete process.env[k];
+        });
+      };
+      check('Claude Code: Claude từ chối thì báo rõ, không phải lỗi chung chung', (await said({ FAKE_CLAUDE_STOP: 'refusal' })) === 'Claude từ chối xử lý nội dung này');
+      check('Claude Code: trả lời bị cắt vì quá dài thì bảo dán từng phần', (await said({ FAKE_CLAUDE_STOP: 'max_tokens' })) === 'Nội dung quá dài, hãy dán từng phần');
+      const limit = await said({ FAKE_CLAUDE_FAIL: 'Claude AI usage limit reached for your API key plan|1760000000' });
+      check('Claude Code: hết lượt dùng không bị báo nhầm là chưa đăng nhập', limit.includes('hết lượt dùng') && !limit.includes('chưa đăng nhập'), limit);
+      check('Claude Code: lỗi đăng nhập thật vẫn báo chưa đăng nhập', (await said({ FAKE_CLAUDE_FAIL: 'Invalid API key · Please run /login' })).includes('chưa đăng nhập'));
+      check('Claude Code: lỗi khác hiện nguyên văn', (await said({ FAKE_CLAUDE_FAIL: 'Error: login.js crashed' })).startsWith('Claude Code báo lỗi: Error: login.js crashed'));
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    }
 
     check('không có lỗi trong console', problems.length === 0, problems.join(' | '));
     await app.close();

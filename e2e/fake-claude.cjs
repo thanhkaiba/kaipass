@@ -38,6 +38,24 @@ process.stdin.on('end', () => {
     console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' }));
     process.exit(1);
   }
+  // Like the real one, `auth status` trusts any token; only a request finds out it is dead.
+  if ((process.env.CLAUDE_CODE_OAUTH_TOKEN || '').includes('revoked')) {
+    const said = 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid bearer token"}}';
+    console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: said }));
+    process.exit(1);
+  }
+  if (JSON.parse(flag('--json-schema')).properties?.ok) {
+    console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '{"ok":true}', structured_output: { ok: true } }));
+    process.exit(0);
+  }
+  if (process.env.FAKE_CLAUDE_FAIL) {
+    console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: process.env.FAKE_CLAUDE_FAIL }));
+    process.exit(1);
+  }
+  if (process.env.FAKE_CLAUDE_STOP) {
+    console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, stop_reason: process.env.FAKE_CLAUDE_STOP, result: '' }));
+    process.exit(0);
+  }
   const reply = JSON.parse(fs.readFileSync(process.env.FAKE_CLAUDE_REPLY, 'utf8'));
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(reply), structured_output: reply }));
 });

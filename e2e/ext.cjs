@@ -121,9 +121,10 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     }
   })();
   const launcher = join(claudeDir, 'kaipass-host');
+  const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
   writeFileSync(
     launcher,
-    `#!/bin/sh\nexport KAIPASS_CLAUDE_BIN='${join(__dirname, 'fake-claude.cjs')}' FAKE_CLAUDE_LOG='${claudeLog}' FAKE_CLAUDE_REPLY='${claudeReply}' FAKE_CLAUDE_LOGGED_IN=1 ELECTRON_RUN_AS_NODE=1\nexec '${electron}' '${join(__dirname, '..', 'desktop', 'host.cjs')}' "$@"\n`,
+    `#!/bin/sh\nexport KAIPASS_CLAUDE_BIN=${q(join(__dirname, 'fake-claude.cjs'))} FAKE_CLAUDE_LOG=${q(claudeLog)} FAKE_CLAUDE_REPLY=${q(claudeReply)} FAKE_CLAUDE_LOGGED_IN=1 ELECTRON_RUN_AS_NODE=1\nexec ${q(electron)} ${q(join(__dirname, '..', 'desktop', 'host.cjs'))} "$@"\n`,
     { mode: 0o755 },
   );
   mkdirSync(join(profile, 'NativeMessagingHosts'));
@@ -641,11 +642,29 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     const full = await ctx.newPage();
     full.on('pageerror', (e) => problems.push(e.message));
     await full.setViewportSize({ width: 1200, height: 800 });
+    // "Talk to apps on this computer" is an optional permission; the browser's prompt is played here.
+    await full.addInitScript(() => {
+      window.__perm = { granted: false, answer: false, asked: 0 };
+      const contains = chrome.permissions.contains.bind(chrome.permissions);
+      chrome.permissions.contains = async (p) => (p.permissions?.includes('nativeMessaging') ? window.__perm.granted : contains(p));
+      chrome.permissions.request = async () => {
+        window.__perm.asked++;
+        window.__perm.granted = window.__perm.answer;
+        return window.__perm.answer;
+      };
+    });
     await full.goto(`chrome-extension://${EXT_ID}/index.html`);
     await full.getByRole('button', { name: 'Cài đặt' }).click();
     const aiTab = full.getByRole('dialog', { name: 'Cài đặt' });
     await aiTab.getByRole('button', { name: 'Claude AI', exact: true }).click();
     await aiTab.getByLabel('Chạy Claude bằng').selectOption('claude-code');
+    const notAllowed = await aiTab.getByText('chưa được phép', { exact: false }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+    check(
+      'extension: chọn Claude Code là xin quyền, từ chối thì lựa chọn vẫn được lưu và báo rõ',
+      notAllowed && (await full.evaluate(() => window.__perm.asked)) === 1 && (await full.evaluate(() => localStorage.getItem('kaipass.aiBackend'))) === 'claude-code',
+    );
+    await full.evaluate(() => (window.__perm.answer = true));
+    await aiTab.getByRole('button', { name: 'Kiểm tra', exact: true }).click();
     const reached = await aiTab
       .getByText('Claude Code 9.9.9 · đã đăng nhập')
       .waitFor({ timeout: 15000 })

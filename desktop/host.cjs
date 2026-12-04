@@ -15,7 +15,7 @@ function send(message) {
 }
 
 async function handle(req) {
-  if (req?.method === 'status') return claude.status({ token: req.token });
+  if (req?.method === 'status') return claude.status({ token: req.token, verify: !!req.verify });
   if (req?.method === 'run') return claude.run(req);
   throw new Error('Yêu cầu không hợp lệ');
 }

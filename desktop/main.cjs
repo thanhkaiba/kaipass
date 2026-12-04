@@ -151,18 +151,30 @@ async function captureScreens() {
 const HOST_NAME = 'io.github.thanhkaiba.kaipass';
 const EXTENSION_ORIGINS = ['chrome-extension://eokdpgifmehmgjoelmomohkajehodpeg/'];
 
+/**
+ * Where KaiPass runs from only for now: straight from the mounted .dmg, or a randomised copy macOS
+ * makes for apps that were never moved out of Downloads (App Translocation). A launcher pointing
+ * there stops working once the disk is ejected or the app moves, so the host is not installed.
+ */
+function transientLocation(exe) {
+  return isMac && (exe.startsWith('/Volumes/') || exe.includes('/AppTranslocation/'));
+}
+
 function installNativeHost() {
+  // An AppImage is mounted somewhere new each run; the .AppImage file itself stays put.
+  const exe = process.env.APPIMAGE || process.execPath;
+  if (transientLocation(exe)) return;
   const dir = path.join(app.getPath('userData'), 'native-host');
   fs.mkdirSync(dir, { recursive: true });
   // Copied out of the app archive so they run with Electron in plain Node mode.
   for (const f of ['claude.cjs', 'host.cjs']) fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(__dirname, f)));
-  // An AppImage is mounted somewhere new each run; the .AppImage file itself stays put.
-  const exe = process.env.APPIMAGE || process.execPath;
   const script = path.join(dir, 'host.cjs');
   let launcher;
   if (process.platform === 'win32') {
     launcher = path.join(dir, 'kaipass-host.bat');
-    fs.writeFileSync(launcher, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${exe}" "${script}" %*\r\n`);
+    // In a batch file % starts a variable even inside quotes (a user folder named "a%b" would break).
+    const bat = (s) => `"${s.replace(/%/g, '%%')}"`;
+    fs.writeFileSync(launcher, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n${bat(exe)} ${bat(script)} %*\r\n`);
   } else {
     const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
     launcher = path.join(dir, 'kaipass-host');
@@ -182,13 +194,23 @@ function installNativeHost() {
     }
     return;
   }
-  const base = isMac ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  const browsers = isMac
-    ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Vivaldi', 'Arc/User Data']
-    : ['google-chrome', 'google-chrome-beta', 'chromium', 'microsoft-edge', 'BraveSoftware/Brave-Browser', 'vivaldi'];
+  const home = os.homedir();
+  const base = isMac ? path.join(home, 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+  const profiles = isMac
+    ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Vivaldi', 'Arc/User Data'].map((b) => path.join(base, b))
+    : [
+        ...['google-chrome', 'google-chrome-beta', 'chromium', 'microsoft-edge', 'BraveSoftware/Brave-Browser', 'vivaldi'].map((b) => path.join(base, b)),
+        // Snap and Flatpak browsers keep their profile elsewhere. Their sandbox may still refuse to
+        // start a program outside it; the README says so.
+        path.join(home, 'snap', 'chromium', 'common', 'chromium'),
+        path.join(home, 'snap', 'brave', 'current', '.config', 'BraveSoftware', 'Brave-Browser'),
+        path.join(home, '.var', 'app', 'com.google.Chrome', 'config', 'google-chrome'),
+        path.join(home, '.var', 'app', 'org.chromium.Chromium', 'config', 'chromium'),
+        path.join(home, '.var', 'app', 'com.brave.Browser', 'config', 'BraveSoftware', 'Brave-Browser'),
+        path.join(home, '.var', 'app', 'com.microsoft.Edge', 'config', 'microsoft-edge'),
+      ];
   // Only browsers that are installed (have a profile folder); nothing is created for the others.
-  for (const b of browsers) {
-    const profile = path.join(base, b);
+  for (const profile of profiles) {
     if (!fs.existsSync(profile)) continue;
     fs.mkdirSync(path.join(profile, 'NativeMessagingHosts'), { recursive: true });
     fs.writeFileSync(path.join(profile, 'NativeMessagingHosts', `${HOST_NAME}.json`), manifest);
@@ -227,7 +249,7 @@ const handlers = {
   copy: ({ text, sensitive }) => copy(String(text), !!sensitive),
   openUrl: ({ url }) => (/^https?:\/\//i.test(String(url)) ? shell.openExternal(String(url)) : undefined),
   captureScreens,
-  claudeStatus: ({ token }) => claude.status({ token: token ? String(token) : '' }),
+  claudeStatus: ({ token, verify }) => claude.status({ token: token ? String(token) : '', verify: !!verify }),
   claudeRun: (args) => claude.run(args),
 };
 

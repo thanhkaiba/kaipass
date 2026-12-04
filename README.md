@@ -311,7 +311,8 @@ Claude Code trên máy này**. KaiPass sẽ chạy lệnh `claude -p` trên máy
 (Pro/Max) của bạn, nên không cần API key. Chọn riêng cho từng máy.
 
 - Máy đã đăng nhập Claude Code (chạy `claude` một lần trong Terminal) thì dùng được ngay. Nếu chưa,
-  chạy `claude setup-token` rồi dán token vào ô **Token Claude Code**. Token được lưu trong vault (đã mã
+  chạy `claude setup-token` rồi dán token vào ô **Token Claude Code**. Trước khi lưu, KaiPass thử token
+  bằng một yêu cầu rất nhỏ (mô hình Haiku), vì `claude auth status` báo "đã đăng nhập" với mọi token. Token được lưu trong vault (đã mã
   hoá) và chỉ được đưa cho lệnh `claude` qua biến `CLAUDE_CODE_OAUTH_TOKEN`. KaiPass không tự gọi API bằng
   token này, vì Anthropic chỉ cho dùng token của gói Pro/Max bên trong Claude Code.
 - Claude Code chạy khoá chặt: `--safe-mode`, không có công cụ nào (`--tools ""`), không MCP, không lưu
@@ -320,6 +321,10 @@ Claude Code trên máy này**. KaiPass sẽ chạy lệnh `claude -p` trên máy
   Desktop đăng ký một native messaging host (`io.github.thanhkaiba.kaipass`) cho Chrome, Edge, Brave,
   Chromium và Vivaldi (chỉ những trình duyệt đã cài). Lần đầu chọn Claude Code, extension xin quyền
   "nói chuyện với ứng dụng trên máy".
+- Trên Mac, hãy kéo KaiPass vào thư mục Applications rồi mở từ đó. Mở thẳng từ file `.dmg` (hoặc từ
+  Downloads, khi macOS chạy app từ một bản sao tạm) thì KaiPass không đăng ký host, vì đường dẫn đó sẽ mất.
+- Trên Linux, Chromium/Brave bản Snap và các trình duyệt bản Flatpak cũng được đăng ký, nhưng sandbox của
+  chúng có thể không cho chạy chương trình bên ngoài. Khi đó hãy dùng bản cài từ .deb/.rpm của trình duyệt.
 - Trên Windows cần `claude.exe` (bộ cài chính thức); bản cài qua npm (`claude.cmd`) không được hỗ trợ.
 - Bản web và Android vẫn dùng API key.
 

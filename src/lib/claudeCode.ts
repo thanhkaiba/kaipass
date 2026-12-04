@@ -30,7 +30,8 @@ export interface ClaudeCodeRequest {
 
 export class ClaudeCodeError extends Error {}
 
-const NO_HOST = 'Chưa có KaiPass Desktop trên máy này. Cài và mở KaiPass Desktop một lần để extension dùng được Claude Code, rồi thử lại.';
+const NO_HOST =
+  'Chưa có KaiPass Desktop trên máy này. Cài và mở KaiPass Desktop một lần để extension dùng được Claude Code, rồi thử lại. Trên Mac: kéo KaiPass vào thư mục Applications rồi mở từ đó (mở thẳng từ file .dmg thì không được).';
 
 /** Extension only: asks for the "talk to apps on this computer" permission. Call it from a click. */
 export async function allowClaudeCode(): Promise<boolean> {
@@ -66,6 +67,7 @@ async function call<T>(method: 'status' | 'run', args: Record<string, unknown>):
   throw new ClaudeCodeError('Claude Code chỉ dùng được trong KaiPass Desktop hoặc extension trên máy tính');
 }
 
-export const claudeCodeStatus = (token: string) => call<ClaudeCodeStatus>('status', { token });
+/** `verify`: also try the token with one tiny request (Claude Code alone trusts any token). */
+export const claudeCodeStatus = (token: string, verify = false) => call<ClaudeCodeStatus>('status', { token, verify });
 
 export const runClaudeCode = (req: ClaudeCodeRequest) => call<unknown>('run', { ...req });

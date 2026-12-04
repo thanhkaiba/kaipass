@@ -824,13 +824,14 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
   const [draft, setDraft] = useState('');
 
   /** `ask`: may show the browser's permission prompt (only from a click). */
-  const check = async (t: string, ask: boolean): Promise<ClaudeCodeStatus | null> => {
+  const check = async (t: string, ask: boolean, verify = false): Promise<ClaudeCodeStatus | null> => {
     setBusy(true);
     setError('');
     try {
       if (ask && !(await allowClaudeCode())) throw new Error('Cần cho phép thì extension mới gọi được Claude Code trên máy này');
-      const s = await claudeCodeStatus(t);
+      const s = await claudeCodeStatus(t, verify);
       setStatus(s);
+      if (s.error) setError(s.error);
       return s;
     } catch (e) {
       setStatus(null);
@@ -847,10 +848,15 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
   }, []);
 
   const saveToken = async () => {
-    const s = await check(draft.trim(), true);
+    const t = draft.trim();
+    if (!/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(t)) {
+      setError('Token không đúng dạng. Token từ "claude setup-token" bắt đầu bằng sk-ant-oat…, dán nguyên một dòng.');
+      return;
+    }
+    const s = await check(t, true, true);
     if (!s?.installed) return;
     if (!s.loggedIn) {
-      setError('Claude Code không nhận token này. Chạy lại "claude setup-token" rồi dán token mới.');
+      setError(`Claude Code không nhận token này. Chạy lại "claude setup-token" rồi dán token mới.${s.error ? ` (${s.error})` : ''}`);
       return;
     }
     await onSave('claudeCodeToken', draft.trim());
@@ -876,7 +882,7 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
         info="KaiPass chạy lệnh claude trên máy này với tài khoản Claude Code của bạn, không cần API key. Claude Code chạy ở chế độ an toàn: không công cụ, không đọc file, không chạy lệnh, không lưu phiên. Extension đi qua KaiPass Desktop, nên máy cần cài và mở KaiPass Desktop ít nhất một lần."
         sub={sub}
       >
-        <button type="button" disabled={busy} onClick={() => void check(token, true)}>
+        <button type="button" disabled={busy} onClick={() => void check(token, true, !!token)}>
           Kiểm tra
         </button>
       </Setting>
@@ -961,11 +967,12 @@ function AiSettings({
     }
   };
 
-  const choose = async (b: AiBackend) => {
-    // The extension asks for its permission here, while the choice is still a click.
-    if (b === 'claude-code') await allowClaudeCode().catch(() => false);
+  const choose = (b: AiBackend) => {
+    // Saved first: in the extension popup Chrome's permission prompt can close the popup.
     setAiBackend(b);
     setBackend(b);
+    // Asked here, while the choice is still a click. If it is refused, "Kiểm tra" asks again.
+    if (b === 'claude-code') void allowClaudeCode().catch(() => false);
   };
 
   return (
@@ -977,7 +984,7 @@ function AiSettings({
             title="Chạy bằng"
             info="Claude API key: KaiPass gọi thẳng Anthropic API, trả tiền theo lượt dùng. Claude Code: KaiPass chạy lệnh claude trên máy này bằng tài khoản Claude Code (Pro/Max) của bạn. Chọn riêng cho từng máy."
           >
-            <select aria-label="Chạy Claude bằng" value={backend} style={{ width: 'auto' }} onChange={(e) => void choose(e.target.value as AiBackend)}>
+            <select aria-label="Chạy Claude bằng" value={backend} style={{ width: 'auto' }} onChange={(e) => choose(e.target.value as AiBackend)}>
               <option value="api">Claude API key</option>
               <option value="claude-code">Claude Code trên máy này</option>
             </select>

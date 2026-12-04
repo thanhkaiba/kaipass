@@ -53,6 +53,9 @@ function envFor(token) {
 const NOT_INSTALLED = isWin
   ? 'Chưa thấy Claude Code (claude.exe) trên máy này. Cài bằng bộ cài chính thức rồi thử lại.'
   : 'Chưa thấy lệnh "claude" trên máy này. Cài Claude Code rồi thử lại.';
+/** What the CLI and the API say when the sign-in or token is not accepted. */
+const AUTH_ERROR = /not logged in|please run \/login|invalid api key|invalid bearer token|authentication_error|oauth token (?:has )?(?:expired|been revoked|is invalid)|\b401\b/i;
+const LIMIT_ERROR = /usage limit|limit reached|rate[ _-]?limit|\b429\b|overloaded/i;
 const NOT_SIGNED_IN = 'Claude Code chưa đăng nhập trên máy này. Chạy "claude" trong Terminal để đăng nhập, hoặc dán token từ "claude setup-token" vào Cài đặt → Claude AI.';
 
 function exec(bin, args, env) {
@@ -63,8 +66,12 @@ function exec(bin, args, env) {
   });
 }
 
-/** Whether Claude Code is installed here and signed in (with its own login, or with `token`). */
-async function status({ token } = {}) {
+/**
+ * Whether Claude Code is installed here and signed in (with its own login, or with `token`).
+ * `auth status` trusts a token without asking Anthropic, so `verify` also makes one tiny request
+ * with it: for checking a token before it is saved.
+ */
+async function status({ token, verify } = {}) {
   const bin = findClaude();
   if (!bin) return { installed: false, version: '', loggedIn: false, method: '' };
   const env = envFor(token);
@@ -77,7 +84,22 @@ async function status({ token } = {}) {
   } catch {
     /* older versions: treat as unknown */
   }
-  return { installed: true, version: v.stdout.trim().split(/\s/)[0], loggedIn: !!auth.loggedIn, method: String(auth.authMethod || '') };
+  const out = { installed: true, version: v.stdout.trim().split(/\s/)[0], loggedIn: !!auth.loggedIn, method: String(auth.authMethod || '') };
+  if (verify && token && out.loggedIn) {
+    try {
+      await run({
+        system: 'Reply with {"ok": true}.',
+        text: 'ok',
+        schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        model: 'haiku',
+        token,
+        timeoutMs: 45_000,
+      });
+    } catch (e) {
+      return { ...out, loggedIn: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return out;
 }
 
 /**
@@ -148,8 +170,11 @@ async function run({ system, text, images = [], schema, model, token, timeoutMs 
       }
     }
     const said = String(result?.result || out.stderr || '').trim();
+    if (result?.stop_reason === 'refusal') throw new ClaudeError('Claude từ chối xử lý nội dung này');
+    if (result?.stop_reason === 'max_tokens') throw new ClaudeError('Nội dung quá dài, hãy dán từng phần');
     if (!result || result.is_error || result.subtype !== 'success') {
-      if (/log ?in|logged in|authenticat|oauth|api key|401/i.test(said)) throw new ClaudeError(NOT_SIGNED_IN);
+      if (LIMIT_ERROR.test(said)) throw new ClaudeError(`Claude Code đang hết lượt dùng hoặc quá tải, thử lại sau. (${said.slice(0, 200)})`);
+      if (AUTH_ERROR.test(said)) throw new ClaudeError(NOT_SIGNED_IN);
       throw new ClaudeError(`Claude Code báo lỗi: ${said.slice(0, 300) || `mã thoát ${out.code}`}`);
     }
     if (result.structured_output == null) throw new ClaudeError('Claude Code trả về kết quả không đọc được, thử lại');

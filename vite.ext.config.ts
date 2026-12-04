@@ -22,7 +22,8 @@ export default defineConfig({
         // Only for the automated test: lets it fill a local page without a real toolbar click.
         // (<all_urls> stands in for the activeTab grant a toolbar click gives, e.g. for tab screenshots.)
         if (process.env.KAIPASS_TEST_HOSTS) manifest.host_permissions.push('http://localhost/*', 'http://127.0.0.1/*', '<all_urls>');
-        // A test cannot click the browser's permission prompt: grant Claude Code's bridge up front.
+        // A test cannot click the browser's permission prompt: the API must exist from the start. The
+        // test replaces chrome.permissions to play the optional grant (and a refusal) itself.
         if (process.env.KAIPASS_TEST_HOSTS) manifest.permissions.push('nativeMessaging');
         this.emitFile({ type: 'asset', fileName: 'manifest.json', source: JSON.stringify(manifest, null, 2) });
       },
