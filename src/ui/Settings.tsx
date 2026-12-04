@@ -905,6 +905,73 @@ const AI_MODEL_OPTIONS = [
 
 type AiSettingKey = 'anthropicKey' | 'aiModel' | 'claudeCodeToken';
 
+type Os = 'mac' | 'win' | 'linux';
+const osOf = (): Os => (/Windows|Win32|Win64/i.test(navigator.userAgent) ? 'win' : /Mac/i.test(navigator.userAgent) ? 'mac' : 'linux');
+const INSTALL: Record<Os, string> = {
+  mac: 'curl -fsSL https://claude.ai/install.sh | bash',
+  linux: 'curl -fsSL https://claude.ai/install.sh | bash',
+  win: 'irm https://claude.ai/install.ps1 | iex',
+};
+const TERMINAL: Record<Os, string> = {
+  mac: 'Bấm ⌘+Space, gõ "Terminal" rồi Enter.',
+  win: 'Bấm phím Windows, gõ "PowerShell" rồi Enter.',
+  linux: 'Bấm Ctrl+Alt+T (hoặc mở ứng dụng Terminal).',
+};
+const COPY_KEYS: Record<Os, string> = {
+  mac: '⌘+C',
+  win: 'chuột phải hoặc Ctrl+C',
+  linux: 'Ctrl+Shift+C',
+};
+
+function Cmd({ text }: { text: string }) {
+  return (
+    <div className="cmd">
+      <code className="mono">{text}</code>
+      <CopyBtn value={text} what="lệnh" />
+    </div>
+  );
+}
+
+/** Step by step: getting a token from `claude setup-token`. */
+function SetupTokenGuide({ installed }: { installed: boolean }) {
+  const [os, setOs] = useState<Os>(osOf);
+  return (
+    <div className="guide" data-testid="setup-token-guide">
+      <div className="guide-head">
+        <strong>Lấy token</strong>
+        <select aria-label="Hệ điều hành" value={os} onChange={(e) => setOs(e.target.value as Os)}>
+          <option value="mac">macOS</option>
+          <option value="win">Windows</option>
+          <option value="linux">Linux</option>
+        </select>
+      </div>
+      <ol>
+        <li>
+          Mở {os === 'win' ? 'PowerShell' : 'Terminal'}. <span className="muted">{TERMINAL[os]}</span>
+        </li>
+        <li>
+          {installed ? 'Nếu máy chưa có Claude Code, cài bằng lệnh này (bỏ qua nếu đã cài):' : 'Máy này chưa có Claude Code. Cài bằng lệnh này:'}
+          <Cmd text={INSTALL[os]} />
+          <span className="muted small">Cài xong thì đóng {os === 'win' ? 'PowerShell' : 'Terminal'} và mở lại.</span>
+        </li>
+        <li>
+          Chạy:
+          <Cmd text="claude setup-token" />
+          <span className="muted small">
+            Trình duyệt mở trang của Claude: đăng nhập tài khoản Claude Pro hoặc Max rồi bấm cho phép (Authorize). Nếu trình duyệt không tự mở, copy đường link Terminal in ra và mở bằng tay.
+          </span>
+        </li>
+        <li>
+          Quay lại {os === 'win' ? 'PowerShell' : 'Terminal'}: có một dòng dài bắt đầu bằng <code className="mono">sk-ant-oat01-</code>. Bôi đen toàn bộ rồi copy ({COPY_KEYS[os]}).{' '}
+          <span className="muted small">Token dài nên có thể bị xuống dòng: cứ copy cả, KaiPass tự ghép lại.</span>
+        </li>
+        <li>Dán vào ô dưới đây, bấm <b>Kiểm tra và lưu</b>.</li>
+      </ol>
+      <p className="muted small">Token như mật khẩu tài khoản Claude: đừng gửi cho ai. Hết hạn hoặc bị thu hồi thì chạy lại lệnh ở bước 3.</p>
+    </div>
+  );
+}
+
 function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: AiSettingKey, value: string) => Promise<void> }) {
   const toast = useToast();
   const [status, setStatus] = useState<ClaudeCodeStatus | null>(null);
@@ -938,7 +1005,8 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
   }, []);
 
   const saveToken = async () => {
-    const t = draft.trim();
+    // A long token wraps in the Terminal and is often copied with the line breaks.
+    const t = draft.replace(/\s+/g, '');
     if (!/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(t)) {
       setError('Token không đúng dạng. Token từ "claude setup-token" bắt đầu bằng sk-ant-oat…, dán nguyên một dòng.');
       return;
@@ -949,7 +1017,7 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
       setError(`Claude Code không nhận token này. Chạy lại "claude setup-token" rồi dán token mới.${s.error ? ` (${s.error})` : ''}`);
       return;
     }
-    await onSave('claudeCodeToken', draft.trim());
+    await onSave('claudeCodeToken', t);
     setDraft('');
     setEditing(false);
     toast('Đã lưu token Claude Code');
@@ -1007,6 +1075,7 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
       </Setting>
       {editing && (
         <div className="setting-panel">
+          <SetupTokenGuide installed={status?.installed !== false} />
           <SecretInput label="Token Claude Code" hideLabel placeholder="sk-ant-oat01-…" value={draft} onChange={setDraft} mono autoFocus />
           <div className="buttons">
             <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void saveToken()}>

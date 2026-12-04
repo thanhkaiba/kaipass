@@ -232,7 +232,10 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
     const refused = await settings.getByText('Claude Code không nhận token này', { exact: false }).waitFor({ timeout: 10000 }).then(() => true, () => false);
     check('Claude Code: token đã thu hồi không được lưu (thử một yêu cầu thật, không tin auth status)', refused && (await settings.getByText('Không dùng: theo đăng nhập sẵn').isVisible()));
-    await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-test-token');
+    check('có hướng dẫn chạy "claude setup-token" kèm lệnh cài theo hệ điều hành', (await settings.getByTestId('setup-token-guide').textContent()).includes('claude setup-token') && (await settings.getByTestId('setup-token-guide').textContent()).includes('https://claude.ai/install.sh'));
+    await shot('claude-token-guide');
+    // Copied from a Terminal that wrapped the long line.
+    await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-test- token ');
     await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
     const tokenSaved = await settings
       .getByText('sk-ant-oat01-t…oken')
