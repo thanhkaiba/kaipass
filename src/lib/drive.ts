@@ -14,8 +14,10 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GIS_URL = 'https://accounts.google.com/gsi/client';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const API = 'https://www.googleapis.com/drive/v3/files';
+const ABOUT = 'https://www.googleapis.com/drive/v3/about';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const TOKEN_KEY = 'kaipass.gtoken';
+const HINT_KEY = 'kaipass.gaccount';
 const FIELDS = 'id,headRevisionId,modifiedTime,trashed';
 const KDBX_MIME = 'application/x-keepass2';
 
@@ -58,6 +60,29 @@ export function preloadGoogle(): Promise<void> {
   return gis;
 }
 
+/**
+ * The Google account the vault lives on, as a sign-in hint. Without it, renewing access quietly
+ * fails whenever the browser is signed in to more than one Google account (Google cannot pick one
+ * without asking), and the user would be asked to sign in again every hour.
+ */
+async function accountHint(): Promise<string> {
+  try {
+    if (isExtension) return ((await chrome.storage.local.get(HINT_KEY))[HINT_KEY] as string | undefined) ?? '';
+    return localStorage.getItem(HINT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function setAccountHint(email: string): Promise<void> {
+  try {
+    if (isExtension) await chrome.storage.local.set({ [HINT_KEY]: email });
+    else localStorage.setItem(HINT_KEY, email);
+  } catch {
+    /* only a convenience */
+  }
+}
+
 function toRemote(f: any): RemoteFile {
   return { id: f.id, rev: f.headRevisionId || f.modifiedTime };
 }
@@ -75,8 +100,20 @@ export class Drive {
     return !!(await this.token());
   }
 
-  private async keep(token: string, expiresIn: number): Promise<void> {
+  private async keep(token: string, expiresIn: number, fresh = false): Promise<void> {
     await memory.set(TOKEN_KEY, { clientId: this.clientId, token, exp: Date.now() + expiresIn * 1000 });
+    // Learn which account was picked (on a new sign-in, or once for vaults set up before hints).
+    if (!isAndroid && !isDesktop && (fresh || !(await accountHint()))) void this.rememberAccount(token);
+  }
+
+  private async rememberAccount(token: string): Promise<void> {
+    try {
+      const res = await fetch(`${ABOUT}?fields=user(emailAddress)`, { headers: { Authorization: `Bearer ${token}` } });
+      const email = res.ok ? (await res.json())?.user?.emailAddress : '';
+      if (typeof email === 'string' && email) await setAccountHint(email);
+    } catch {
+      /* only a convenience */
+    }
   }
 
   /**
@@ -90,11 +127,14 @@ export class Drive {
     if (isAndroid) return this.androidSignIn(true);
     if (isDesktop) return this.desktopSignIn(true);
     await preloadGoogle();
+    const hint = opts.choose ? '' : await accountHint();
     const r = await new Promise<any>((resolve, reject) => {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
         scope: SCOPE,
         prompt: opts.choose ? 'select_account' : '',
+        // Signing in again: the same account comes straight back, no account list.
+        ...(hint ? { login_hint: hint } : {}),
         callback: (res: any) => {
           if (res.error) return reject(new Error(res.error_description || res.error));
           if (!google.accounts.oauth2.hasGrantedAllScopes(res, SCOPE)) {
@@ -115,7 +155,8 @@ export class Drive {
       });
       client.requestAccessToken();
     });
-    await this.keep(r.access_token, Number(r.expires_in));
+    // login_hint is only a suggestion: the user may still have picked another account.
+    await this.keep(r.access_token, Number(r.expires_in), true);
   }
 
   /**
@@ -171,11 +212,18 @@ export class Drive {
       scope: SCOPE,
       state,
     });
+    const hint = choose ? '' : await accountHint();
+    if (hint) query.set('login_hint', hint);
     if (!interactive) query.set('prompt', 'none');
     else if (choose) query.set('prompt', 'select_account');
     let back: string | undefined;
     try {
-      back = await chrome.identity.launchWebAuthFlow({ url: `${AUTH_URL}?${query}`, interactive });
+      back = await chrome.identity.launchWebAuthFlow({
+        url: `${AUTH_URL}?${query}`,
+        interactive,
+        // Google sometimes passes through a page that redirects by script: give it time to.
+        ...(interactive ? {} : { abortOnLoadForNonInteractive: false, timeoutMsForNonInteractive: 10_000 }),
+      });
     } catch (e) {
       throw new Error(
         `Đăng nhập Google thất bại${e instanceof Error && e.message ? `: ${e.message}` : ''}. Kiểm tra lại Client ID và địa chỉ redirect.`,
@@ -186,7 +234,7 @@ export class Drive {
     if (reply.get('state') !== state || !token) {
       throw new Error(reply.get('error') || 'Google không trả về quyền truy cập');
     }
-    await this.keep(token, Number(reply.get('expires_in') || 3600));
+    await this.keep(token, Number(reply.get('expires_in') || 3600), interactive);
   }
 
   async signOut(): Promise<void> {

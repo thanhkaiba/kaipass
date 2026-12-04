@@ -749,9 +749,9 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ctx.route('https://www.googleapis.com/**', drive.handler);
     await ext.addInitScript(() => {
       window.__flows = [];
-      chrome.identity.launchWebAuthFlow = async ({ url, interactive }) => {
+      chrome.identity.launchWebAuthFlow = async ({ url, interactive, abortOnLoadForNonInteractive, timeoutMsForNonInteractive }) => {
         const q = new URL(url).searchParams;
-        window.__flows.push({ interactive, prompt: q.get('prompt'), redirect: q.get('redirect_uri'), scope: q.get('scope') });
+        window.__flows.push({ interactive, prompt: q.get('prompt'), redirect: q.get('redirect_uri'), scope: q.get('scope'), hint: q.get('login_hint'), abortOnLoadForNonInteractive, timeoutMsForNonInteractive });
         return `${q.get('redirect_uri')}#access_token=fake-token&token_type=Bearer&expires_in=3600&state=${q.get('state')}`;
       };
     });
@@ -770,7 +770,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ext.getByTestId('suggestions').waitFor();
     const flow = (await ext.evaluate(() => window.__flows))[0];
     check('extension xin đúng quyền drive.file qua địa chỉ redirect của nó', flow.interactive === true && flow.scope.endsWith('/auth/drive.file') && flow.redirect === `https://${EXT_ID}.chromiumapp.org/`, JSON.stringify(flow));
-    check('lần đầu kết nối Drive: Google cho chọn tài khoản', flow.prompt === 'select_account', JSON.stringify(flow));
+    check('lần đầu kết nối Drive: Google cho chọn tài khoản', flow.prompt === 'select_account' && !flow.hint, JSON.stringify(flow));
     check('extension tạo vault trên Drive', drive.state.rev === 1 && drive.state.file.length > 500);
 
     // When Google's token has expired the extension renews it without asking.
@@ -780,6 +780,11 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ext.locator('[data-testid=sync-status][data-status=synced]').waitFor({ timeout: 15000 });
     const renew = (await ext.evaluate(() => window.__flows)).at(-1);
     check('hết phiên Google thì extension tự gia hạn, không cần bấm', renew.interactive === false && renew.prompt === 'none', JSON.stringify(renew));
+    check(
+      'tự gia hạn nói rõ tài khoản Google nào (trình duyệt đăng nhập nhiều tài khoản vẫn gia hạn được)',
+      renew.hint === 'theo@example.com' && renew.abortOnLoadForNonInteractive === false && renew.timeoutMsForNonInteractive > 0,
+      JSON.stringify(renew),
+    );
 
     // Another device adds a login; visiting a login page brings it into the suggestions without
     // opening KaiPass.

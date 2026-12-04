@@ -72,6 +72,7 @@ const GIS_STUB = `
 window.google = { accounts: { oauth2: {
   initTokenClient: (cfg) => ({ requestAccessToken: () => setTimeout(() => {
     window.__signIns = (window.__signIns || 0) + 1;
+    window.__hints = [...(window.__hints || []), cfg.login_hint || ''];
     cfg.callback({ access_token: 'fake-token', expires_in: 3600, scope: cfg.scope });
   }, 10) }),
   hasGrantedAllScopes: () => true,
@@ -929,9 +930,15 @@ async function driveFlow(browser) {
   await a.page.reload();
   await a.page.getByLabel('Master password').fill(PW);
   await a.page.getByRole('button', { name: 'Mở khoá' }).click();
+  // In Google's window the user picks another account than the remembered one.
+  drive.state.email = 'lan@example.com';
   await authBar.getByRole('button', { name: 'Đăng nhập lại' }).click();
   await waitStatus(a.page, 'synced');
   check('nút "Đăng nhập lại" trên thanh báo: một lần bấm là đồng bộ lại', (await authBar.count()) === 0);
+  check('đăng nhập lại: vào thẳng đúng tài khoản Google cũ, không bắt chọn lại', (await a.page.evaluate(() => window.__hints.at(-1))) === 'theo@example.com', await a.page.evaluate(() => JSON.stringify(window.__hints)));
+  await a.page.waitForFunction(() => localStorage.getItem('kaipass.gaccount') === 'lan@example.com', null, { timeout: 5000 }).catch(() => {});
+  check('đăng nhập lại mà chọn tài khoản Google khác: lần sau gợi ý tài khoản mới', (await a.page.evaluate(() => localStorage.getItem('kaipass.gaccount'))) === 'lan@example.com');
+  drive.state.email = 'theo@example.com';
 
   // Changing the master password on A: B is told what to do instead of silently failing.
   await a.page.getByRole('button', { name: 'Cài đặt' }).click();

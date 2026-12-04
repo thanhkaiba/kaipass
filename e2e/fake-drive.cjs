@@ -13,6 +13,8 @@ function fakeDrive() {
     lastShareReferrer: '',
     /** Other files the app keeps by name (the recovery record): name -> { id, body } */
     others: new Map(),
+    /** The Google account the token belongs to. */
+    email: 'theo@example.com',
   };
   let nextShare = 1;
   const meta = () => ({ id: 'file1', headRevisionId: `rev${state.rev}`, modifiedTime: 'x', trashed: false });
@@ -41,6 +43,7 @@ function fakeDrive() {
     }
 
     if (req.headers().authorization !== 'Bearer fake-token') return json(route, { error: {} }, 401);
+    if (url.pathname.endsWith('/about')) return json(route, { user: { emailAddress: state.email } });
     const upload = url.pathname.startsWith('/upload/');
     if (upload && req.method() === 'POST') {
       const body = req.postDataBuffer();
