@@ -27,6 +27,8 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "claude.cjs",
+      "host.cjs",
       "oauth.cjs",
       "oauth.json",
       "app/**"

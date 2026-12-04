@@ -41,3 +41,15 @@ export function reauthEnabled(): boolean {
 export function setReauthEnabled(on: boolean): void {
   localStorage.setItem(REAUTH_KEY, on ? '1' : '0');
 }
+
+export type AiBackend = 'api' | 'claude-code';
+const AI_BACKEND_KEY = 'kaipass.aiBackend';
+
+/** How this device runs the AI helpers. Per device: Claude Code is installed on some computers only. */
+export function aiBackend(): AiBackend {
+  return localStorage.getItem(AI_BACKEND_KEY) === 'claude-code' ? 'claude-code' : 'api';
+}
+
+export function setAiBackend(b: AiBackend): void {
+  localStorage.setItem(AI_BACKEND_KEY, b);
+}

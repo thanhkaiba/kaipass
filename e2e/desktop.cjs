@@ -69,12 +69,17 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
   const google = await fakeGoogle();
   const drive = fakeDrive();
   const userData = mkdtempSync(join(tmpdir(), 'kaipass-desktop-'));
+  // A stand-in `claude` command for the Claude Code checks.
+  const claudeDir = mkdtempSync(join(tmpdir(), 'kaipass-fake-claude-'));
+  const claudeLog = join(claudeDir, 'calls.jsonl');
+  const claudeReply = join(claudeDir, 'reply.json');
+  const fakeClaude = { KAIPASS_CLAUDE_BIN: join(__dirname, 'fake-claude.cjs'), FAKE_CLAUDE_LOG: claudeLog, FAKE_CLAUDE_REPLY: claudeReply };
   const launch = async () => {
     const app = await _electron.launch({
       // KAIPASS_DESKTOP_EXE runs a packaged build instead of the sources.
       executablePath: process.env.KAIPASS_DESKTOP_EXE || require(join(DESKTOP, 'node_modules', 'electron')),
       args: [...(process.env.KAIPASS_DESKTOP_EXE ? [] : [DESKTOP]), '--no-sandbox', '--password-store=basic'],
-      env: { ...process.env, KAIPASS_TEST: '1', KAIPASS_USER_DATA: userData, KAIPASS_OAUTH_AUTH: `${google.base}/auth`, KAIPASS_OAUTH_TOKEN: `${google.base}/token` },
+      env: { ...process.env, ...fakeClaude, KAIPASS_TEST: '1', KAIPASS_USER_DATA: userData, KAIPASS_OAUTH_AUTH: `${google.base}/auth`, KAIPASS_OAUTH_TOKEN: `${google.base}/token` },
     });
     await app.context().route('https://www.googleapis.com/**', drive.handler);
     const page = await app.firstWindow();
@@ -187,6 +192,46 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await page.getByRole('navigation', { name: 'Điều hướng' }).waitFor();
     check('thu hẹp cửa sổ thì chuyển sang bố cục gọn', await page.getByRole('navigation', { name: 'Điều hướng' }).isVisible());
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1180, 780));
+
+    // ---- Claude Code on this computer instead of an API key ----
+    const aiItem = (o) => ({ type: 'login', title: '', username: '', password: '', url: '', otp: '', notes: '', fields: [], ...o });
+    writeFileSync(claudeReply, JSON.stringify({ items: [aiItem({ title: 'AWS (prod)', username: 'theo', password: 'Abc@123456' }), aiItem({ title: 'Shopee', username: 'shop1', password: 'pw1' })] }));
+    await page.getByRole('button', { name: 'Cài đặt' }).click();
+    const settings = page.getByRole('dialog', { name: 'Cài đặt' });
+    await settings.getByRole('button', { name: 'Claude AI', exact: true }).click();
+    await settings.getByLabel('Chạy Claude bằng').selectOption('claude-code');
+    await settings.getByText('Claude Code 9.9.9 · chưa đăng nhập').waitFor();
+    check('Claude Code: thấy lệnh claude trên máy, báo rõ khi chưa đăng nhập', true);
+    await settings.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-test-token');
+    await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
+    const tokenSaved = await settings
+      .getByText('sk-ant-oat01-t…oken')
+      .waitFor({ timeout: 10000 })
+      .then(() => true, () => false);
+    check('Claude Code: dán token từ "claude setup-token" thì đăng nhập được', tokenSaved && (await settings.textContent()).includes('Claude Code 9.9.9 · đã đăng nhập'));
+    await shot('claude-code');
+    await page.getByRole('button', { name: 'Đóng' }).click();
+
+    await page.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Dán tin nhắn (Claude)…' }).click();
+    check('Claude Code: không hỏi API key', (await page.getByLabel('Claude API key').count()) === 0 && (await page.locator('.ai-key-row').textContent()).includes('Claude Code trên máy này'));
+    await page.getByLabel('Tin nhắn có thông tin tài khoản').fill('acc AWS prod: theo / Abc@123456, shopee shop1/pw1');
+    await page.getByRole('button', { name: 'Tách bằng Claude' }).click();
+    await page.getByText('Claude tìm thấy 2 mục').waitFor();
+    const call = JSON.parse(readFileSync(claudeLog, 'utf8').trim().split('\n').at(-1));
+    const flag = (name) => call.args[call.args.indexOf(name) + 1];
+    check(
+      'Claude Code: chạy khoá chặt (không công cụ, không MCP, không lưu phiên, chế độ an toàn)',
+      call.args.includes('-p') && call.args.includes('--safe-mode') && flag('--tools') === '' && call.args.includes('--strict-mcp-config') && call.args.includes('--no-session-persistence') && flag('--model') === 'claude-opus-5-5',
+      call.args.join(' '),
+    );
+    check('Claude Code: nội dung dán đi qua stdin, không nằm trên dòng lệnh, không gửi vault', call.content.some((b) => b.type === 'text' && b.text.includes('acc AWS prod')) && !call.args.join(' ').includes('acc AWS prod') && !JSON.stringify(call).includes('p@ss-GitHub'));
+    check('Claude Code: dùng token đã lưu, chạy trong thư mục tạm rồi xoá', call.token === 'sk-ant-oat01-test-token' && /kaipass-claude-/.test(call.cwd) && !existsSync(call.cwd));
+    check('Claude Code: yêu cầu kết quả theo cấu trúc', call.schema?.properties?.items?.type === 'array' && call.system.includes('password-manager'));
+    await page.getByRole('button', { name: 'Thêm 2 mục' }).click();
+    await page.getByText('Đã thêm 2 mục').waitFor();
+    check('Claude Code: thêm được các mục tách ra', (await page.locator('.item-title').allTextContents()).includes('Shopee'));
 
     check('không có lỗi trong console', problems.length === 0, problems.join(' | '));
     await app.close();

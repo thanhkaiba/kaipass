@@ -6,7 +6,20 @@ import { Drive, preloadGoogle } from '../lib/drive';
 import { importOnePux, type ImportResult } from '../lib/onepux';
 import { desktopInfo, type DesktopInfo } from '../lib/desktop';
 import { isAndroid, isDesktop, isExtension, isPopup } from '../lib/platform';
-import { autoLockMinutes, clipClearSeconds, maxSessionHours, reauthEnabled, setAutoLockMinutes, setClipClearSeconds, setMaxSessionHours, setReauthEnabled } from '../lib/prefs';
+import { allowClaudeCode, claudeCodeHere, claudeCodeStatus, type ClaudeCodeStatus } from '../lib/claudeCode';
+import {
+  aiBackend,
+  autoLockMinutes,
+  clipClearSeconds,
+  maxSessionHours,
+  reauthEnabled,
+  setAiBackend,
+  setAutoLockMinutes,
+  setClipClearSeconds,
+  setMaxSessionHours,
+  setReauthEnabled,
+  type AiBackend,
+} from '../lib/prefs';
 import { recoveryEnabled, removeRecovery, resealRecovery, setUpRecovery } from '../lib/recovery';
 const kitLib = () => import('../lib/recoveryKit');
 import { type Session } from '../lib/session';
@@ -259,7 +272,7 @@ export function Settings({
     ['data', 'folder', 'Dữ liệu', 'Google Drive, nhập từ 1Password, sao lưu'],
     ...(isExtension ? ([['web', 'puzzle', 'Gợi ý trên web', 'Biểu tượng và thẻ gợi ý trên trang']] as TabDef[]) : []),
     ...(isAndroid ? ([['autofill', 'key', 'Tự điền', 'Điền mật khẩu và OTP vào app, trình duyệt']] as TabDef[]) : []),
-    ['ai', 'sparkle', 'Claude AI', 'API key và mô hình'],
+    ['ai', 'sparkle', 'Claude AI', claudeCodeHere ? 'API key hoặc Claude Code, mô hình' : 'API key và mô hình'],
     ['look', 'image', 'Giao diện', 'Giao diện, bộ icon, màu'],
     ['device', 'device', 'Thiết bị', 'Xoá dữ liệu trên thiết bị này'],
   ];
@@ -687,6 +700,7 @@ export function Settings({
                 <AiSettings
                   apiKey={vault.getSetting('anthropicKey')}
                   model={vault.getSetting('aiModel') || 'claude-opus-5-5'}
+                  token={vault.getSetting('claudeCodeToken')}
                   onSave={async (k, v) => {
                     vault.setSetting(k, v);
                     await session.commit();
@@ -799,16 +813,132 @@ const AI_MODEL_OPTIONS = [
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · rẻ nhất' },
 ];
 
+type AiSettingKey = 'anthropicKey' | 'aiModel' | 'claudeCodeToken';
+
+function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: AiSettingKey, value: string) => Promise<void> }) {
+  const toast = useToast();
+  const [status, setStatus] = useState<ClaudeCodeStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  /** `ask`: may show the browser's permission prompt (only from a click). */
+  const check = async (t: string, ask: boolean): Promise<ClaudeCodeStatus | null> => {
+    setBusy(true);
+    setError('');
+    try {
+      if (ask && !(await allowClaudeCode())) throw new Error('Cần cho phép thì extension mới gọi được Claude Code trên máy này');
+      const s = await claudeCodeStatus(t);
+      setStatus(s);
+      return s;
+    } catch (e) {
+      setStatus(null);
+      setError(errorText(e));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void check(token, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveToken = async () => {
+    const s = await check(draft.trim(), true);
+    if (!s?.installed) return;
+    if (!s.loggedIn) {
+      setError('Claude Code không nhận token này. Chạy lại "claude setup-token" rồi dán token mới.');
+      return;
+    }
+    await onSave('claudeCodeToken', draft.trim());
+    setDraft('');
+    setEditing(false);
+    toast('Đã lưu token Claude Code');
+  };
+
+  const sub = busy
+    ? 'Đang kiểm tra…'
+    : !status
+      ? 'Chưa kiểm tra'
+      : !status.installed
+        ? 'Chưa thấy Claude Code trên máy này'
+        : `Claude Code ${status.version} · ${status.loggedIn ? 'đã đăng nhập' : 'chưa đăng nhập'}`;
+
+  return (
+    <>
+      <Setting
+        icon="device"
+        on={!!status?.loggedIn}
+        title="Claude Code trên máy này"
+        info="KaiPass chạy lệnh claude trên máy này với tài khoản Claude Code của bạn, không cần API key. Claude Code chạy ở chế độ an toàn: không công cụ, không đọc file, không chạy lệnh, không lưu phiên. Extension đi qua KaiPass Desktop, nên máy cần cài và mở KaiPass Desktop ít nhất một lần."
+        sub={sub}
+      >
+        <button type="button" disabled={busy} onClick={() => void check(token, true)}>
+          Kiểm tra
+        </button>
+      </Setting>
+      {error && (
+        <div className="setting-panel">
+          <p className="error" role="alert">
+            <Icon name="alert" />
+            <span>{error}</span>
+          </p>
+        </div>
+      )}
+      <Setting
+        icon="key"
+        on={!!token}
+        title="Token Claude Code"
+        info='Không bắt buộc. Dùng khi máy này chưa đăng nhập Claude Code: chạy "claude setup-token" trong Terminal rồi dán token vào đây. Token nằm trong vault (đã mã hoá, đồng bộ cùng vault) và chỉ được đưa cho lệnh claude trên máy. KaiPass không tự gọi API bằng token này.'
+        sub={token ? `${token.slice(0, 14)}…${token.slice(-4)}` : 'Không dùng: theo đăng nhập sẵn của Claude Code'}
+      >
+        {!editing &&
+          (token ? (
+            <>
+              <IconButton icon="trash" tone="danger" label="Xoá token Claude Code" onClick={() => void onSave('claudeCodeToken', '')} />
+              <button type="button" onClick={() => setEditing(true)}>
+                Đổi
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setEditing(true)}>
+              Thêm
+            </button>
+          ))}
+      </Setting>
+      {editing && (
+        <div className="setting-panel">
+          <SecretInput label="Token Claude Code" hideLabel placeholder="sk-ant-oat01-…" value={draft} onChange={setDraft} mono autoFocus />
+          <div className="buttons">
+            <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void saveToken()}>
+              {busy ? 'Đang kiểm tra…' : 'Kiểm tra và lưu'}
+            </button>
+            <button type="button" onClick={() => setEditing(false)}>
+              Huỷ
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AiSettings({
   apiKey,
   model,
+  token,
   onSave,
 }: {
   apiKey: string;
   model: string;
-  onSave: (key: 'anthropicKey' | 'aiModel', value: string) => Promise<void>;
+  token: string;
+  onSave: (key: AiSettingKey, value: string) => Promise<void>;
 }) {
   const toast = useToast();
+  const [backend, setBackend] = useState<AiBackend>(() => (claudeCodeHere ? aiBackend() : 'api'));
   const [editing, setEditing] = useState(!apiKey);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -831,43 +961,68 @@ function AiSettings({
     }
   };
 
+  const choose = async (b: AiBackend) => {
+    // The extension asks for its permission here, while the choice is still a click.
+    if (b === 'claude-code') await allowClaudeCode().catch(() => false);
+    setAiBackend(b);
+    setBackend(b);
+  };
+
   return (
     <>
       <div className="group">
-        <Setting
-          icon="key"
-          on={!!apiKey}
-          title="Claude API key"
-          info="Dùng cho Dán tin nhắn và Tìm logo. Key được lưu trong vault (đã mã hoá) và đồng bộ cùng vault. Lấy key ở console.anthropic.com → API Keys."
-          sub={apiKey ? `${apiKey.slice(0, 10)}…${apiKey.slice(-4)}` : 'Chưa có'}
-        >
-          {apiKey && !editing && (
-            <>
-              <IconButton
-                icon="trash"
-                tone="danger"
-                label="Xoá API key"
-                onClick={() => void onSave('anthropicKey', '').then(() => setEditing(true))}
-              />
-              <button type="button" onClick={() => setEditing(true)}>
-                Đổi
-              </button>
-            </>
-          )}
-        </Setting>
-        {editing && (
-          <div className="setting-panel">
-            <SecretInput label="API key" hideLabel placeholder="sk-ant-…" value={key} onChange={setKey} mono autoFocus={!apiKey} />
-            {error && (
-              <p className="error" role="alert">
-                <Icon name="alert" />
-                <span>{error}</span>
-              </p>
+        {claudeCodeHere && (
+          <Setting
+            icon="sparkle"
+            title="Chạy bằng"
+            info="Claude API key: KaiPass gọi thẳng Anthropic API, trả tiền theo lượt dùng. Claude Code: KaiPass chạy lệnh claude trên máy này bằng tài khoản Claude Code (Pro/Max) của bạn. Chọn riêng cho từng máy."
+          >
+            <select aria-label="Chạy Claude bằng" value={backend} style={{ width: 'auto' }} onChange={(e) => void choose(e.target.value as AiBackend)}>
+              <option value="api">Claude API key</option>
+              <option value="claude-code">Claude Code trên máy này</option>
+            </select>
+          </Setting>
+        )}
+        {backend === 'claude-code' ? (
+          <ClaudeCodeSettings token={token} onSave={onSave} />
+        ) : (
+          <>
+            <Setting
+              icon="key"
+              on={!!apiKey}
+              title="Claude API key"
+              info="Dùng cho Dán tin nhắn và Tìm logo. Key được lưu trong vault (đã mã hoá) và đồng bộ cùng vault. Lấy key ở console.anthropic.com → API Keys."
+              sub={apiKey ? `${apiKey.slice(0, 10)}…${apiKey.slice(-4)}` : 'Chưa có'}
+            >
+              {apiKey && !editing && (
+                <>
+                  <IconButton
+                    icon="trash"
+                    tone="danger"
+                    label="Xoá API key"
+                    onClick={() => void onSave('anthropicKey', '').then(() => setEditing(true))}
+                  />
+                  <button type="button" onClick={() => setEditing(true)}>
+                    Đổi
+                  </button>
+                </>
+              )}
+            </Setting>
+            {editing && (
+              <div className="setting-panel">
+                <SecretInput label="API key" hideLabel placeholder="sk-ant-…" value={key} onChange={setKey} mono autoFocus={!apiKey} />
+                {error && (
+                  <p className="error" role="alert">
+                    <Icon name="alert" />
+                    <span>{error}</span>
+                  </p>
+                )}
+                <button type="button" className="primary" disabled={busy || !key.trim()} onClick={() => void save()}>
+                  {busy ? 'Đang kiểm tra…' : 'Kiểm tra và lưu'}
+                </button>
+              </div>
             )}
-            <button type="button" className="primary" disabled={busy || !key.trim()} onClick={() => void save()}>
-              {busy ? 'Đang kiểm tra…' : 'Kiểm tra và lưu'}
-            </button>
-          </div>
+          </>
         )}
         <Setting icon="sparkle" title="Mô hình" info="Opus chính xác nhất. Sonnet và Haiku rẻ hơn, thường đủ cho việc tách tin nhắn.">
           <select
@@ -886,7 +1041,11 @@ function AiSettings({
       </div>
       <p className="note">
         <Icon name="shield" />
-        <span>Chỉ nội dung bạn dán vào hộp "Dán tin nhắn" được gửi tới Anthropic, và chỉ khi bạn bấm nút. Vault không bao giờ được gửi đi.</span>
+        <span>
+          {backend === 'claude-code'
+            ? 'Chỉ nội dung bạn dán vào hộp "Dán tin nhắn" (và tên các mục khi tìm logo) được đưa cho Claude Code trên máy này, và chỉ khi bạn bấm nút. Vault không bao giờ được gửi đi.'
+            : 'Chỉ nội dung bạn dán vào hộp "Dán tin nhắn" được gửi tới Anthropic, và chỉ khi bạn bấm nút. Vault không bao giờ được gửi đi.'}
+        </span>
       </p>
     </>
   );

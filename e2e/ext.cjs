@@ -3,7 +3,7 @@
 // The test build is granted access to localhost because a test cannot click the toolbar icon,
 // which is what grants access to the current tab in real use.
 const { createHmac } = require('node:crypto');
-const { mkdtempSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const http = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -107,7 +107,32 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     })
     .listen(PORT);
 
-  const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'kaipass-ext-')), {
+  // KaiPass Desktop's native messaging host, as the desktop app registers it, with a stand-in
+  // `claude` command. Chromium looks for hosts in the profile's NativeMessagingHosts folder.
+  const profile = mkdtempSync(join(tmpdir(), 'kaipass-ext-'));
+  const claudeDir = mkdtempSync(join(tmpdir(), 'kaipass-fake-claude-'));
+  const claudeLog = join(claudeDir, 'calls.jsonl');
+  const claudeReply = join(claudeDir, 'reply.json');
+  const electron = (() => {
+    try {
+      return require(join(__dirname, '..', 'desktop', 'node_modules', 'electron'));
+    } catch {
+      return process.execPath;
+    }
+  })();
+  const launcher = join(claudeDir, 'kaipass-host');
+  writeFileSync(
+    launcher,
+    `#!/bin/sh\nexport KAIPASS_CLAUDE_BIN='${join(__dirname, 'fake-claude.cjs')}' FAKE_CLAUDE_LOG='${claudeLog}' FAKE_CLAUDE_REPLY='${claudeReply}' FAKE_CLAUDE_LOGGED_IN=1 ELECTRON_RUN_AS_NODE=1\nexec '${electron}' '${join(__dirname, '..', 'desktop', 'host.cjs')}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  mkdirSync(join(profile, 'NativeMessagingHosts'));
+  writeFileSync(
+    join(profile, 'NativeMessagingHosts', 'io.github.thanhkaiba.kaipass.json'),
+    JSON.stringify({ name: 'io.github.thanhkaiba.kaipass', description: 'test', path: launcher, type: 'stdio', allowed_origins: [`chrome-extension://${EXT_ID}/`] }),
+  );
+
+  const ctx = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: true,
     viewport: { width: 400, height: 600 },
@@ -610,6 +635,35 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await site.waitForTimeout(800);
     check('tắt thẻ gợi ý trong Cài đặt thì trang không hiện thẻ', !(await ui.locator('.toast').isVisible().catch(() => false)));
     await ext.evaluate(() => chrome.storage.local.remove('kaipass.inline'));
+
+    // Claude Code on this computer, reached through KaiPass Desktop's native messaging host.
+    writeFileSync(claudeReply, JSON.stringify({ items: [{ type: 'login', title: 'Zalo', username: '0901234567', password: 'zalo-pass', url: '', otp: '', notes: '', fields: [] }] }));
+    const full = await ctx.newPage();
+    full.on('pageerror', (e) => problems.push(e.message));
+    await full.setViewportSize({ width: 1200, height: 800 });
+    await full.goto(`chrome-extension://${EXT_ID}/index.html`);
+    await full.getByRole('button', { name: 'Cài đặt' }).click();
+    const aiTab = full.getByRole('dialog', { name: 'Cài đặt' });
+    await aiTab.getByRole('button', { name: 'Claude AI', exact: true }).click();
+    await aiTab.getByLabel('Chạy Claude bằng').selectOption('claude-code');
+    const reached = await aiTab
+      .getByText('Claude Code 9.9.9 · đã đăng nhập')
+      .waitFor({ timeout: 15000 })
+      .then(() => true, async () => (await aiTab.textContent()).slice(-300));
+    check('extension: gọi được Claude Code trên máy qua KaiPass Desktop', reached === true, String(reached));
+    await aiTab.getByRole('button', { name: 'Đóng' }).click();
+    await full.getByRole('button', { name: 'Thêm', exact: true }).click();
+    await full.getByRole('menuitem', { name: 'Dán tin nhắn (Claude)…' }).click();
+    await full.getByLabel('Tin nhắn có thông tin tài khoản').fill('zalo: 0901234567 / zalo-pass');
+    await full.getByRole('button', { name: 'Tách bằng Claude' }).click();
+    await full.getByLabel('Tên', { exact: true }).waitFor();
+    check('extension: Claude Code tách tin nhắn thành mục', (await full.getByLabel('Tên', { exact: true }).inputValue()) === 'Zalo' && (await full.getByLabel('Mật khẩu', { exact: true }).inputValue()) === 'zalo-pass');
+    const call = JSON.parse(readFileSync(claudeLog, 'utf8').trim().split('\n').at(-1));
+    check(
+      'extension: nội dung đi qua stdin của Claude Code, chạy khoá chặt',
+      call.content.some((b) => b.type === 'text' && b.text.includes('zalo-pass')) && call.args.includes('--safe-mode') && !call.args.join(' ').includes('zalo-pass'),
+    );
+    await full.close();
 
     // Locking forgets the remembered master password.
     await ext.getByRole('button', { name: 'Mở bộ lọc' }).click();

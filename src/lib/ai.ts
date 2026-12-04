@@ -1,21 +1,15 @@
 /**
  * "Paste a message, get an item": Claude reads text (or a screenshot) someone sent with account
  * details and returns them as structured fields. Only what the user pastes is sent, only when they
- * press the button, with their own API key, straight from this device to the Anthropic API.
+ * press the button: with their own API key, straight from this device to the Anthropic API, or
+ * through Claude Code installed on this computer (see claudeCode.ts).
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
+import type { AiConfig } from './aiConfig';
 import { normalizeOtp } from './totp';
 import type { ItemDraft } from './vault';
-
-export const AI_MODELS = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'Chính xác nhất (mặc định)' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Nhanh, rẻ hơn' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: 'Rẻ nhất' },
-] as const;
-
-export const DEFAULT_MODEL = 'claude-opus-5-5';
 
 const Extracted = z.object({
   items: z.array(
@@ -80,42 +74,65 @@ export interface PastedImage {
   data: string;
 }
 
-export async function extractItems(opts: {
-  apiKey: string;
-  model: string;
-  text: string;
-  images: PastedImage[];
-}): Promise<ItemDraft[]> {
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [
-    ...opts.images.map(
-      (img): Anthropic.Beta.BetaContentBlockParam => ({
-        type: 'image',
-        source: { type: 'base64', media_type: img.mediaType, data: img.data },
-      }),
-    ),
-    { type: 'text', text: opts.text.trim() || '(Chỉ có ảnh ở trên.)' },
-  ];
-  let response;
+/** Claude Code answers in the same shape as the API, checked against the same schema. */
+async function viaClaudeCode<T>(
+  ai: Extract<AiConfig, { backend: 'claude-code' }>,
+  system: string,
+  text: string,
+  images: PastedImage[],
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const { runClaudeCode } = await import('./claudeCode');
+  const { $schema: _, ...json } = z.toJSONSchema(schema) as Record<string, unknown>;
+  let out: unknown;
   try {
-    response = await client(opts.apiKey).beta.messages.parse({
-      model: opts.model,
-      max_tokens: 16000,
-      system: SYSTEM,
-      messages: [{ role: 'user', content }],
-      output_config: { effort: 'low', format: betaZodOutputFormat(Extracted) },
-      // If the model declines (a false positive on text full of passwords is possible), the API
-      // re-runs the request on a fallback model. Haiku has no server-side fallback.
-      ...(opts.model === 'claude-haiku-5-5'
-        ? {}
-        : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
-    });
+    out = await runClaudeCode({ system, text, images, schema: json, model: ai.model, token: ai.token });
   } catch (e) {
-    explain(e);
+    throw new AiError(e instanceof Error ? e.message : String(e));
   }
-  if (response.stop_reason === 'refusal') throw new AiError('Claude từ chối xử lý nội dung này');
-  if (response.stop_reason === 'max_tokens') throw new AiError('Nội dung quá dài, hãy dán từng phần');
-  const parsed = response.parsed_output;
-  if (!parsed) throw new AiError('Claude trả về kết quả không đọc được, thử lại');
+  const parsed = schema.safeParse(out);
+  if (!parsed.success) throw new AiError('Claude Code trả về kết quả không đọc được, thử lại');
+  return parsed.data;
+}
+
+export async function extractItems(opts: { ai: AiConfig; text: string; images: PastedImage[] }): Promise<ItemDraft[]> {
+  const { ai } = opts;
+  const text = opts.text.trim() || '(Chỉ có ảnh ở trên.)';
+  let parsed: z.infer<typeof Extracted>;
+  if (ai.backend === 'claude-code') {
+    parsed = await viaClaudeCode(ai, SYSTEM, text, opts.images, Extracted);
+  } else {
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [
+      ...opts.images.map(
+        (img): Anthropic.Beta.BetaContentBlockParam => ({
+          type: 'image',
+          source: { type: 'base64', media_type: img.mediaType, data: img.data },
+        }),
+      ),
+      { type: 'text', text },
+    ];
+    let response;
+    try {
+      response = await client(ai.apiKey).beta.messages.parse({
+        model: ai.model,
+        max_tokens: 16000,
+        system: SYSTEM,
+        messages: [{ role: 'user', content }],
+        output_config: { effort: 'low', format: betaZodOutputFormat(Extracted) },
+        // If the model declines (a false positive on text full of passwords is possible), the API
+        // re-runs the request on a fallback model. Haiku has no server-side fallback.
+        ...(ai.model === 'claude-haiku-5-5'
+          ? {}
+          : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+      });
+    } catch (e) {
+      explain(e);
+    }
+    if (response.stop_reason === 'refusal') throw new AiError('Claude từ chối xử lý nội dung này');
+    if (response.stop_reason === 'max_tokens') throw new AiError('Nội dung quá dài, hãy dán từng phần');
+    if (!response.parsed_output) throw new AiError('Claude trả về kết quả không đọc được, thử lại');
+    parsed = response.parsed_output;
+  }
   return parsed.items.map((it) => {
     let otp = '';
     try {
@@ -182,34 +199,39 @@ Never guess a brand from a vague title. Prefer "" to a wrong logo.`;
 
 /** Asks Claude which service each item belongs to. Only titles and site names are sent. */
 export async function suggestLogos(opts: {
-  apiKey: string;
-  model: string;
+  ai: AiConfig;
   items: LogoQuestion[];
   catalogue: { id: string; title: string }[];
 }): Promise<LogoAnswer[]> {
-  const catalogue = opts.catalogue.map((b) => `${b.id}: ${b.title}`).join('\n');
+  const { ai } = opts;
+  const system = `${LOGO_SYSTEM}\n\n<catalogue>\n${opts.catalogue.map((b) => `${b.id}: ${b.title}`).join('\n')}\n</catalogue>`;
   const clean = (s: string) => s.replace(/[\r\n|]+/g, ' ').trim().slice(0, 120);
   const answers: LogoAnswer[] = [];
   const BATCH = 150;
   for (let start = 0; start < opts.items.length; start += BATCH) {
     const batch = opts.items.slice(start, start + BATCH);
-    const list = batch.map((q, i) => `${i} | ${clean(q.title)} | ${clean(q.host)}`).join('\n');
-    let response;
-    try {
-      response = await client(opts.apiKey).beta.messages.parse({
-        model: opts.model,
-        max_tokens: 16000,
-        system: [{ type: 'text', text: `${LOGO_SYSTEM}\n\n<catalogue>\n${catalogue}\n</catalogue>`, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: `<items>\n${list}\n</items>` }],
-        output_config: { effort: 'low', format: betaZodOutputFormat(Logos) },
-      });
-    } catch (e) {
-      explain(e);
+    const list = `<items>\n${batch.map((q, i) => `${i} | ${clean(q.title)} | ${clean(q.host)}`).join('\n')}\n</items>`;
+    let parsed: z.infer<typeof Logos>;
+    if (ai.backend === 'claude-code') {
+      parsed = await viaClaudeCode(ai, system, list, [], Logos);
+    } else {
+      let response;
+      try {
+        response = await client(ai.apiKey).beta.messages.parse({
+          model: ai.model,
+          max_tokens: 16000,
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+          messages: [{ role: 'user', content: list }],
+          output_config: { effort: 'low', format: betaZodOutputFormat(Logos) },
+        });
+      } catch (e) {
+        explain(e);
+      }
+      if (response.stop_reason === 'refusal') throw new AiError('Claude từ chối xử lý danh sách này');
+      if (response.stop_reason === 'max_tokens') throw new AiError('Danh sách quá dài, thử lại');
+      if (!response.parsed_output) throw new AiError('Claude trả về kết quả không đọc được, thử lại');
+      parsed = response.parsed_output;
     }
-    if (response.stop_reason === 'refusal') throw new AiError('Claude từ chối xử lý danh sách này');
-    if (response.stop_reason === 'max_tokens') throw new AiError('Danh sách quá dài, thử lại');
-    const parsed = response.parsed_output;
-    if (!parsed) throw new AiError('Claude trả về kết quả không đọc được, thử lại');
     for (const a of parsed.items) {
       if (Number.isInteger(a.n) && a.n >= 0 && a.n < batch.length) answers.push({ ...a, n: a.n + start });
     }

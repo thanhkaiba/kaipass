@@ -54,7 +54,8 @@
     "idle"
   ],
   "optional_permissions": [
-    "privacy"
+    "privacy",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://www.googleapis.com/*"

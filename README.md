@@ -304,6 +304,25 @@ các trường khác. Một tài khoản thì mở sẵn trình sửa để bạ
 - **Chỉ nội dung bạn dán** được gửi tới Anthropic, và chỉ khi bạn bấm nút. Vault không bao giờ được gửi.
   Gọi thẳng từ thiết bị tới `api.anthropic.com`, không qua máy chủ nào khác.
 
+### Dùng Claude Code thay cho API key (app máy tính và extension)
+
+Trên máy tính đã cài [Claude Code](https://code.claude.com), chọn **Cài đặt → Claude AI → Chạy bằng:
+Claude Code trên máy này**. KaiPass sẽ chạy lệnh `claude -p` trên máy, dùng tài khoản Claude Code
+(Pro/Max) của bạn, nên không cần API key. Chọn riêng cho từng máy.
+
+- Máy đã đăng nhập Claude Code (chạy `claude` một lần trong Terminal) thì dùng được ngay. Nếu chưa,
+  chạy `claude setup-token` rồi dán token vào ô **Token Claude Code**. Token được lưu trong vault (đã mã
+  hoá) và chỉ được đưa cho lệnh `claude` qua biến `CLAUDE_CODE_OAUTH_TOKEN`. KaiPass không tự gọi API bằng
+  token này, vì Anthropic chỉ cho dùng token của gói Pro/Max bên trong Claude Code.
+- Claude Code chạy khoá chặt: `--safe-mode`, không có công cụ nào (`--tools ""`), không MCP, không lưu
+  phiên, trong một thư mục tạm trống bị xoá ngay sau đó. Nội dung dán vào đi qua stdin, không nằm trên dòng lệnh.
+- **Extension** không tự chạy được lệnh trên máy, nên nó đi qua **KaiPass Desktop**. Mỗi lần mở, app
+  Desktop đăng ký một native messaging host (`io.github.thanhkaiba.kaipass`) cho Chrome, Edge, Brave,
+  Chromium và Vivaldi (chỉ những trình duyệt đã cài). Lần đầu chọn Claude Code, extension xin quyền
+  "nói chuyện với ứng dụng trên máy".
+- Trên Windows cần `claude.exe` (bộ cài chính thức); bản cài qua npm (`claude.cmd`) không được hỗ trợ.
+- Bản web và Android vẫn dùng API key.
+
 ## Giao diện
 
 **Cài đặt → Giao diện**: chọn bộ icon (KaiPass, Lucide, Phosphor, Phosphor Duotone, Phosphor Fill,
@@ -458,13 +477,14 @@ Mã nguồn chính:
 - `src/lib/bio.ts`: mở khoá bằng vân tay / mật khẩu máy (WebAuthn PRF)
 - `src/lib/recovery.ts`, `src/lib/recoveryKit.ts`: khoá khôi phục và bộ khôi phục
 - `src/lib/qr.ts`: đọc mã QR (OTP, Google Authenticator)
-- `src/lib/ai.ts`: tách tin nhắn bằng Claude
+- `src/lib/ai.ts`: tách tin nhắn và tìm logo bằng Claude (API key hoặc Claude Code); `src/lib/claudeCode.ts`: gọi Claude Code trên máy
 - `src/icons/`: các bộ icon, tạo bằng `node scripts/gen-icons.cjs`
 - `android/`: app Android (Kotlin): `WebHostActivity.kt` (mở web app, cầu nối native),
   `KaiPassAutofillService.kt` + `Classifier.kt` + `Matcher.kt` (tự điền), `Bio.kt` (vân tay),
   `GoogleAuth.kt` (Drive); phía web là `src/lib/android.ts` và `src/lib/androidIndex.ts`
 - `desktop/`: app máy tính (Electron): `main.cjs` (cửa sổ, cầu nối, khoá theo máy), `oauth.cjs`
-  (đăng nhập Google qua trình duyệt, PKCE), `preload.cjs`; phía web là `src/lib/desktop.ts`
+  (đăng nhập Google qua trình duyệt, PKCE), `preload.cjs`, `claude.cjs` (chạy lệnh `claude`), `host.cjs`
+  (native messaging host cho extension); phía web là `src/lib/desktop.ts`
 - `src/ext/`: phần riêng của extension: `background.ts` (service worker), `content.ts` (gợi ý trên
   trang), `fill.ts` (điền vào form)
 - `src/ui/`: giao diện

@@ -5,9 +5,12 @@
  * clears itself, and reading a QR code off the screen.
  */
 const { app, BrowserWindow, Menu, clipboard, desktopCapturer, ipcMain, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const claude = require('./claude.cjs');
 const oauth = require('./oauth.cjs');
 
 const ORIGIN = 'kaipass://app';
@@ -141,6 +144,57 @@ async function captureScreens() {
   }
 }
 
+// ---- Claude Code for the browser extension ----
+
+// Lets the KaiPass extension reach Claude Code on this computer (native messaging). The browser
+// starts the host itself; this only tells it where the host is and which extension may use it.
+const HOST_NAME = 'io.github.thanhkaiba.kaipass';
+const EXTENSION_ORIGINS = ['chrome-extension://eokdpgifmehmgjoelmomohkajehodpeg/'];
+
+function installNativeHost() {
+  const dir = path.join(app.getPath('userData'), 'native-host');
+  fs.mkdirSync(dir, { recursive: true });
+  // Copied out of the app archive so they run with Electron in plain Node mode.
+  for (const f of ['claude.cjs', 'host.cjs']) fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(__dirname, f)));
+  // An AppImage is mounted somewhere new each run; the .AppImage file itself stays put.
+  const exe = process.env.APPIMAGE || process.execPath;
+  const script = path.join(dir, 'host.cjs');
+  let launcher;
+  if (process.platform === 'win32') {
+    launcher = path.join(dir, 'kaipass-host.bat');
+    fs.writeFileSync(launcher, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${exe}" "${script}" %*\r\n`);
+  } else {
+    const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+    launcher = path.join(dir, 'kaipass-host');
+    fs.writeFileSync(launcher, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${q(exe)} ${q(script)} "$@"\n`);
+    fs.chmodSync(launcher, 0o755);
+  }
+  const manifest = JSON.stringify(
+    { name: HOST_NAME, description: 'KaiPass: Claude Code trên máy này', path: launcher, type: 'stdio', allowed_origins: EXTENSION_ORIGINS },
+    null,
+    2,
+  );
+  if (process.platform === 'win32') {
+    const file = path.join(dir, `${HOST_NAME}.json`);
+    fs.writeFileSync(file, manifest);
+    for (const browser of ['Google\\Chrome', 'Microsoft\\Edge', 'Chromium', 'BraveSoftware\\Brave-Browser']) {
+      execFile('reg', ['add', `HKCU\\Software\\${browser}\\NativeMessagingHosts\\${HOST_NAME}`, '/ve', '/t', 'REG_SZ', '/d', file, '/f'], { windowsHide: true }, () => {});
+    }
+    return;
+  }
+  const base = isMac ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const browsers = isMac
+    ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Vivaldi', 'Arc/User Data']
+    : ['google-chrome', 'google-chrome-beta', 'chromium', 'microsoft-edge', 'BraveSoftware/Brave-Browser', 'vivaldi'];
+  // Only browsers that are installed (have a profile folder); nothing is created for the others.
+  for (const b of browsers) {
+    const profile = path.join(base, b);
+    if (!fs.existsSync(profile)) continue;
+    fs.mkdirSync(path.join(profile, 'NativeMessagingHosts'), { recursive: true });
+    fs.writeFileSync(path.join(profile, 'NativeMessagingHosts', `${HOST_NAME}.json`), manifest);
+  }
+}
+
 // ---- what the page may ask for ----
 
 const handlers = {
@@ -173,6 +227,8 @@ const handlers = {
   copy: ({ text, sensitive }) => copy(String(text), !!sensitive),
   openUrl: ({ url }) => (/^https?:\/\//i.test(String(url)) ? shell.openExternal(String(url)) : undefined),
   captureScreens,
+  claudeStatus: ({ token }) => claude.status({ token: token ? String(token) : '' }),
+  claudeRun: (args) => claude.run(args),
 };
 
 ipcMain.handle('kaipass', async (event, method, args) => {
@@ -278,6 +334,13 @@ if (!app.requestSingleInstanceLock()) {
     guardSession();
     buildMenu();
     createWindow();
+    if (!TEST) {
+      try {
+        installNativeHost();
+      } catch (e) {
+        console.error('KaiPass: could not set up the browser extension bridge', e);
+      }
+    }
     // Lock the vault whenever the computer locks or sleeps.
     powerMonitor.on('lock-screen', () => emit('lock'));
     powerMonitor.on('suspend', () => emit('lock'));

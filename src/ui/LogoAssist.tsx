@@ -4,6 +4,7 @@
  * saved in the vault.
  */
 import { useState } from 'react';
+import { aiConfig } from '../lib/aiConfig';
 import { brandFor, hostOfUrl, HEX, LOGO_SETTING, parseOverrides, resolveOverride, type LogoOverride } from '../lib/brandMatch';
 import type { Session } from '../lib/session';
 import type { Item } from '../lib/vault';
@@ -24,8 +25,7 @@ export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: 
   const { vault } = session;
   if (!data) return null;
 
-  const apiKey = vault.getSetting('anthropicKey');
-  const model = vault.getSetting('aiModel') || 'claude-opus-5-5';
+  const ai = aiConfig(vault);
   const live = vault.items().filter((i) => !i.trashed);
   const missing = live.filter((i) => !resolveOverride(data, overrides[i.id]) && !brandFor(data, i.title, i.url));
   const assigned = Object.keys(overrides).filter((id) => live.some((i) => i.id === id)).length;
@@ -37,6 +37,7 @@ export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: 
   };
 
   const run = async () => {
+    if (!ai) return;
     setBusy(true);
     setError('');
     setResult(null);
@@ -44,8 +45,7 @@ export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: 
       const { suggestLogos } = await import('../lib/ai');
       const catalogue = Object.entries(data.brands).map(([id, b]) => ({ id, title: b[0] }));
       const answers = await suggestLogos({
-        apiKey,
-        model,
+        ai,
         items: missing.map((i) => ({ title: i.title, host: hostOfUrl(i.url) })),
         catalogue,
       });
@@ -98,7 +98,7 @@ export function LogoAssist({ session, onOpenAi }: { session: Session; onOpenAi: 
           </>
         }
       >
-        {apiKey ? (
+        {ai ? (
           <button type="button" disabled={busy || !missing.length} onClick={() => void run()}>
             {busy ? 'Đang hỏi Claude…' : 'Tìm'}
           </button>

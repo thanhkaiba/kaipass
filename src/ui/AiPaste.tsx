@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { aiConfig, DEFAULT_MODEL } from '../lib/aiConfig';
 import type { ItemDraft, Vault } from '../lib/vault';
 import { Avatar, errorText, Icon, InfoTip, Modal, SecretInput } from './bits';
 import { TYPE_LABEL } from './types';
@@ -53,8 +54,8 @@ export function AiPasteDialog({
   const [found, setFound] = useState<ItemDraft[] | null>(null);
   const [picked, setPicked] = useState<boolean[]>([]);
   const ai = useRef<Promise<Ai>>(undefined);
-  const hasKey = !!vault.getSetting('anthropicKey');
-  const model = vault.getSetting('aiModel') || 'claude-opus-5-5';
+  const cfg = aiConfig(vault);
+  const model = cfg?.model ?? DEFAULT_MODEL;
 
   // The SDK is only downloaded when this dialog is used.
   const load = () => (ai.current ??= import('../lib/ai'));
@@ -78,14 +79,13 @@ export function AiPasteDialog({
     setError('');
     try {
       const { extractItems } = await load();
-      if (!hasKey) {
+      if (!cfg) {
         const { checkKey } = await load();
         await checkKey(key.trim());
         await onSaveKey(key.trim());
       }
       const drafts = await extractItems({
-        apiKey: vault.getSetting('anthropicKey') || key.trim(),
-        model,
+        ai: cfg ?? { backend: 'api', apiKey: key.trim(), model },
         text,
         images: images.map(({ mediaType, data }) => ({ mediaType, data })),
       });
@@ -194,11 +194,11 @@ export function AiPasteDialog({
               ))}
             </div>
           )}
-          {hasKey ? (
+          {cfg ? (
             <div className="ai-key-row">
-              <Icon name="key" />
+              <Icon name={cfg.backend === 'claude-code' ? 'device' : 'key'} />
               <span className="grow">
-                <span className="mono">{masked(vault.getSetting('anthropicKey'))}</span>
+                {cfg.backend === 'claude-code' ? <span>Claude Code trên máy này</span> : <span className="mono">{masked(cfg.apiKey)}</span>}
                 <span className="muted"> · {MODEL_LABEL[model] ?? model}</span>
               </span>
               <button type="button" className="link" onClick={onOpenSettings}>
@@ -225,7 +225,7 @@ export function AiPasteDialog({
               <span>{error}</span>
             </p>
           )}
-          <button className="primary" disabled={busy || (!text.trim() && !images.length) || (!hasKey && !key.trim())}>
+          <button className="primary" disabled={busy || (!text.trim() && !images.length) || (!cfg && !key.trim())}>
             <Icon name="sparkle" /> {busy ? 'Claude đang đọc…' : 'Tách bằng Claude'}
           </button>
         </form>
