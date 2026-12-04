@@ -2,7 +2,7 @@
 // an in-memory fake, so this exercises the app's sync logic but not Google itself.
 // Run: npm run build && npm run e2e
 const { spawn } = require('node:child_process');
-const { createHmac } = require('node:crypto');
+const { createHash, createHmac } = require('node:crypto');
 const { mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -798,6 +798,146 @@ async function localFlow(browser) {
   await ctx.close();
 }
 
+/** Password history, health check, CSV import, per-item matching, emergency access. */
+async function featuresFlow(browser) {
+  console.log('\n# Lịch sử, sức khoẻ, nhập CSV, truy cập khẩn cấp');
+  const { page, problems, ctx } = await device(browser, fakeDrive());
+  // Have I Been Pwned's range API: only "123456" and GitHub's first password are known leaks.
+  const leaked = new Map(['123456', 'p@ss-GitHub'].map((p) => [createHash('sha1').update(p).digest('hex').toUpperCase(), 42]));
+  const asked = [];
+  await ctx.route('https://api.pwnedpasswords.com/range/*', (r) => {
+    const prefix = r.request().url().split('/').pop();
+    asked.push({ prefix, padding: r.request().headers()['add-padding'] });
+    const body = [...leaked].filter(([h]) => h.startsWith(prefix)).map(([h, n]) => `${h.slice(5)}:${n}`).concat('0000000000000000000000000000000000A:0').join('\r\n');
+    r.fulfill({ status: 200, contentType: 'text/plain', body, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.getByRole('button', { name: /Chỉ lưu trên thiết bị này/ }).click();
+  await page.getByLabel('Master password', { exact: true }).fill(PW);
+  await page.getByLabel('Nhập lại').fill(PW);
+  await page.getByRole('button', { name: 'Tạo vault' }).click();
+  await waitStatus(page, 'local');
+  await addLogin(page, 'GitHub', { url: 'https://github.com' });
+  await addLogin(page, 'Shop A', { password: '123456' });
+  await addLogin(page, 'Shop B', { password: '123456' });
+  await addLogin(page, 'Bank', { password: 'Vx9#qL2!mZ7@rT4$wE8%' });
+
+  // ---- password history ----
+  await page.locator('.item', { hasText: 'GitHub' }).first().click();
+  await page.getByRole('button', { name: 'Sửa' }).first().click();
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('new-GitHub-pw-2026!');
+  await page.getByRole('button', { name: 'Lưu' }).click();
+  await page.locator('.detail-title h2', { hasText: 'GitHub' }).waitFor();
+  const history = page.getByTestId('password-history');
+  await history.getByRole('button', { name: 'Xem' }).click();
+  check('đổi mật khẩu: mật khẩu cũ nằm trong "Mật khẩu cũ"', (await history.textContent()).includes('Dùng tới'));
+  await shot(page, '20-history');
+  await history.getByRole('button', { name: 'Dùng lại mật khẩu này' }).first().click();
+  await page.getByRole('button', { name: 'Hiện Mật khẩu' }).click();
+  await page.locator('.row-value.mono', { hasText: 'p@ss-GitHub' }).first().waitFor({ timeout: 5000 }).catch(() => {});
+  check('dùng lại mật khẩu cũ', (await page.locator('.row-value.mono').first().textContent()) === 'p@ss-GitHub');
+
+  // ---- where an item is suggested ----
+  await page.getByRole('button', { name: 'Sửa' }).first().click();
+  await page.getByLabel('Gợi ý tự điền ở').selectOption('host');
+  await page.getByRole('button', { name: '+ Địa chỉ khác' }).click();
+  await page.getByLabel('Giá trị KP2A_URL').fill('https://gist.github.com');
+  await page.getByRole('button', { name: 'Lưu' }).click();
+  await page.locator('.detail-title h2', { hasText: 'GitHub' }).waitFor();
+  await page.getByRole('button', { name: 'Sửa' }).first().click();
+  check('chế độ gợi ý theo mục được lưu', (await page.getByLabel('Gợi ý tự điền ở').inputValue()) === 'host');
+  await page.getByRole('button', { name: 'Huỷ' }).click();
+
+  // ---- health ----
+  await page.getByRole('button', { name: 'Sức khoẻ mật khẩu' }).click();
+  const health = page.getByRole('dialog', { name: 'Sức khoẻ mật khẩu' });
+  await health.getByTestId('health-score').waitFor();
+  const tab = (name) => health.getByRole('tab', { name: new RegExp(`^${name}`) });
+  check('sức khoẻ: mật khẩu yếu và dùng lại được nhận ra', (await tab('Yếu').textContent()).endsWith('2') && (await tab('Dùng lại').textContent()).endsWith('2'), `${await tab('Yếu').textContent()} / ${await tab('Dùng lại').textContent()}`);
+  check('sức khoẻ: trang có 2FA mà chưa lưu mã thì nhắc', (await tab('Chưa có mã 2 lớp').textContent()).endsWith('1'));
+  await health.getByRole('button', { name: 'Kiểm tra rò rỉ' }).click();
+  await tab('Bị lộ').and(page.locator('[aria-selected="true"]')).waitFor();
+  check('kiểm tra rò rỉ: tìm ra mật khẩu bị lộ', (await tab('Bị lộ').textContent()).endsWith('3') && (await health.locator('.items').textContent()).includes('Lộ 42 lần'), await tab('Bị lộ').textContent());
+  check('kiểm tra rò rỉ chỉ gửi 5 ký tự đầu của mã băm, có độn', asked.length > 0 && asked.every((a) => /^[0-9A-F]{5}$/.test(a.prefix) && a.padding === 'true'), JSON.stringify(asked));
+  await shot(page, '21-health');
+  await health.locator('.item', { hasText: 'Shop A' }).click();
+  await page.locator('.detail-title h2', { hasText: 'Shop A' }).waitFor();
+  check('bấm mục trong danh sách sức khoẻ: mở mục đó', true);
+
+  // ---- CSV from Chrome / Google Password Manager ----
+  const csv = join(mkdtempSync(join(tmpdir(), 'kaipass-csv-')), 'Chrome Passwords.csv');
+  writeFileSync(csv, '﻿name,url,username,password,note\r\nfacebook.com,https://www.facebook.com/,an@example.com,"fb,pw""1",\r\nShop A,,user@example.com,123456,\r\nzalo.me,https://zalo.me/,0901234567,zl-pw,"ghi chú\r\nhai dòng"\r\n');
+  await page.getByRole('button', { name: 'Cài đặt' }).click();
+  await page.getByRole('button', { name: 'Dữ liệu' }).click();
+  await page.getByLabel('File .csv').setInputFiles(csv);
+  await page.getByText('Đã nhập 2 đăng nhập.').waitFor();
+  check('nhập CSV của Chrome: thêm mục mới, bỏ mục đã có', (await page.getByRole('status').filter({ hasText: 'Đã nhập' }).textContent()).includes('1 mục đã có sẵn'));
+  await page.getByRole('button', { name: 'Đóng' }).click();
+  await page.locator('.item', { hasText: 'facebook.com' }).first().click();
+  await page.getByRole('button', { name: 'Hiện Mật khẩu' }).click();
+  check('CSV: giữ nguyên dấu phẩy và ngoặc kép trong mật khẩu', (await page.locator('.row-value.mono').first().textContent()) === 'fb,pw"1');
+
+  // ---- emergency access: the owner names someone ----
+  await page.getByRole('button', { name: 'Cài đặt' }).click();
+  await page.getByRole('button', { name: 'Bảo mật', exact: true }).click();
+  await page.getByRole('button', { name: 'Thêm người' }).click();
+  await page.getByLabel('Tên người được tin cậy').fill('Mẹ');
+  await page.getByLabel('Tên của bạn trên trang gửi họ').fill('Theo');
+  await page.getByRole('button', { name: 'Tạo mã khẩn cấp' }).click();
+  await page.getByLabel('Xác nhận master password').fill('sai mat khau');
+  await page.getByRole('button', { name: 'Tạo mã', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Mã khẩn cấp cho Mẹ' }).getByRole('alert').waitFor();
+  check('tạo mã khẩn cấp phải đúng master password', true);
+  await page.getByLabel('Xác nhận master password').fill(PW);
+  const [kitDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tạo mã', exact: true }).click()]);
+  const dir = mkdtempSync(join(tmpdir(), 'kaipass-emergency-'));
+  const kitPath = join(dir, kitDl.suggestedFilename());
+  await kitDl.saveAs(kitPath);
+  const kitHtml = readFileSync(kitPath, 'utf8');
+  const code = /(?:[A-Z2-9]{5}-){5}[A-Z2-9]{5}/.exec(kitHtml)?.[0];
+  check('tải về trang khẩn cấp cho người thân, có mã và tên', kitDl.suggestedFilename() === 'KaiPass-khan-cap-Me.html' && !!code && kitHtml.includes('Dành cho Mẹ') && kitHtml.includes('Theo'), kitDl.suggestedFilename());
+  await shot(page, '22-emergency');
+  const [fileDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải file khẩn cấp' }).click()]);
+  const emergencyPath = join(dir, fileDl.suggestedFilename());
+  await fileDl.saveAs(emergencyPath);
+  const emergencyText = readFileSync(emergencyPath, 'utf8');
+  check('file khẩn cấp không chứa master password hay mã', fileDl.suggestedFilename() === 'kaipass-emergency.json' && !emergencyText.includes(PW) && !emergencyText.includes(code));
+  await page.getByRole('button', { name: 'Dữ liệu' }).click();
+  const [vaultDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải file .kdbx' }).click()]);
+  const vaultPath = join(dir, 'kaipass.kdbx');
+  await vaultDl.saveAs(vaultPath);
+  await page.getByRole('button', { name: 'Đóng' }).click();
+
+  // ---- …and that person opens the vault on their own device ----
+  const other = await device(browser, fakeDrive());
+  const p2 = other.page;
+  await p2.getByRole('button', { name: 'Truy cập khẩn cấp' }).click();
+  await p2.getByLabel('File vault (kaipass.kdbx)').setInputFiles(vaultPath);
+  await p2.getByLabel('File khẩn cấp (kaipass-emergency.json)').setInputFiles(emergencyPath);
+  await p2.getByLabel('Mã khẩn cấp').fill('AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF');
+  await p2.getByRole('button', { name: 'Mở vault' }).click();
+  await p2.getByText('Mã khẩn cấp không đúng').waitFor();
+  check('mã khẩn cấp sai bị từ chối', true);
+  await p2.getByLabel('Trang truy cập khẩn cấp').setInputFiles(kitPath);
+  check('chọn trang khẩn cấp đã lưu: tự điền mã', (await p2.getByLabel('Mã khẩn cấp').inputValue()) === code);
+  await shot(p2, '23-emergency-open');
+  await p2.getByRole('button', { name: 'Mở vault' }).click();
+  await waitStatus(p2, 'local');
+  check('người thân mở được vault bằng mã khẩn cấp', (await titles(p2)).includes('Bank'));
+  check('không có lỗi trong console (người thân)', other.problems.length === 0, other.problems.join(' | '));
+  await other.ctx.close();
+
+  // ---- the owner takes the code back ----
+  await page.getByRole('button', { name: 'Cài đặt' }).click();
+  await page.getByRole('button', { name: 'Bảo mật', exact: true }).click();
+  await page.getByRole('button', { name: 'Thu hồi mã của Mẹ' }).click();
+  await page.getByText('Đã thu hồi mã của Mẹ').waitFor();
+  check('thu hồi: không còn ai trong danh sách', (await page.getByRole('button', { name: 'Thu hồi mã của Mẹ' }).count()) === 0);
+  await page.getByRole('button', { name: 'Đóng' }).click();
+
+  check('không có lỗi trong console', problems.length === 0, problems.join(' | '));
+  await ctx.close();
+}
+
 async function driveFlow(browser) {
   console.log('\n# Đồng bộ Google Drive (Google được giả lập)');
   const drive = fakeDrive();
@@ -1004,6 +1144,7 @@ async function driveFlow(browser) {
     }
     const browser = await chromium.launch();
     await localFlow(browser);
+    await featuresFlow(browser);
     await driveFlow(browser);
     await browser.close();
   } catch (e) {

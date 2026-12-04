@@ -768,3 +768,32 @@ describe('cards, addresses and email aliases', async () => {
     expect(emailAlias('not an email', 'shopee.vn')).toBe('');
   });
 });
+
+describe('emergency access', () => {
+  it('opens with any listed code, refuses revoked or wrong ones', async () => {
+    const { createRecord } = await import('./recovery');
+    const { emergencyFile, openWithCode, parseEmergencyFile, WrongEmergencyCode, EmergencyFileError } = await import('./emergency');
+    const a = await createRecord('master-1');
+    const b = await createRecord('master-1');
+    const file = emergencyFile([
+      { id: '1', name: 'Mẹ', created: 1, record: a.record },
+      { id: '2', name: 'Anh Hai', created: 2, record: b.record },
+    ]);
+    const parsed = parseEmergencyFile(JSON.stringify(file));
+    expect(await openWithCode(parsed, b.recoveryKey)).toEqual({ password: 'master-1', name: 'Anh Hai' });
+    expect(await openWithCode(parsed, a.recoveryKey.toLowerCase().replace(/-/g, ' '))).toEqual({ password: 'master-1', name: 'Mẹ' });
+    const revoked = parseEmergencyFile(JSON.stringify(emergencyFile([file.contacts[0]])));
+    await expect(openWithCode(revoked, b.recoveryKey)).rejects.toBeInstanceOf(WrongEmergencyCode);
+    expect(() => parseEmergencyFile('{"v":1}')).toThrow(EmergencyFileError);
+    expect(() => parseEmergencyFile(JSON.stringify(emergencyFile([])))).toThrow(/tắt truy cập khẩn cấp/);
+  });
+
+  it('kit carries the code in a form the code reader finds', async () => {
+    const { buildEmergencyKit, kitFileName } = await import('./emergency');
+    const html = await buildEmergencyKit('Mẹ <3', 'ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2-34567', 'Theo', true);
+    expect(extractKey(html)).toBe('ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2-34567');
+    expect(html).toContain('Mẹ &lt;3');
+    expect(html).toContain('Trình quản lý tài khoản không hoạt động');
+    expect(kitFileName('Anh Hai Đức')).toBe('KaiPass-khan-cap-Anh-Hai-Duc.html');
+  });
+});

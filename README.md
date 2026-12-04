@@ -14,7 +14,14 @@ bạn. Không có server, không có phí hằng tháng.
   đăng nhập, kể cả khi quét mã QR bằng điện thoại để đăng nhập trên máy khác. Lưu theo định dạng của
   KeePassXC, nên KeePassXC cũng dùng được.
 - Gộp vault của tài khoản khác hoặc file KeePass (`.kdbx`) vào vault đang dùng.
-- Nhập dữ liệu từ 1Password (file `.1pux`), gồm cả OTP, trường tuỳ chỉnh và file đính kèm.
+- Nhập dữ liệu từ 1Password (file `.1pux`), gồm cả OTP, trường tuỳ chỉnh và file đính kèm; nhập file
+  CSV mật khẩu của Chrome / Google Password Manager, Edge, Firefox, Safari, Bitwarden, LastPass.
+- **Sức khoẻ mật khẩu:** điểm cho cả vault, chỉ ra mật khẩu bị lộ trong các vụ rò rỉ (Have I Been
+  Pwned, chỉ gửi 5 ký tự đầu của mã băm SHA-1), mật khẩu yếu, dùng lại, lâu chưa đổi, và trang có xác
+  thực 2 lớp mà bạn chưa lưu mã OTP.
+- **Mật khẩu cũ:** mỗi lần đổi mật khẩu, bản cũ được giữ lại trong mục ("Mật khẩu cũ" → Xem), bấm
+  **Dùng lại** nếu đổi nhầm.
+- **Truy cập khẩn cấp:** cho người bạn tin cậy mở được vault nếu bạn gặp chuyện (xem bên dưới).
 - Đồng bộ qua Google Drive, tự gộp khi hai thiết bị cùng sửa. Mất mạng vẫn xem và sửa được.
 - Có app riêng cho macOS, Windows, Linux và Android (APK, tự điền mật khẩu và OTP vào mọi app
   và trình duyệt). iPhone cài bản web như một app (PWA).
@@ -119,8 +126,25 @@ Dùng cho Chrome, Edge, Brave trên Mac, Windows, Linux.
 - **Từ thanh công cụ:** bấm biểu tượng KaiPass (hoặc `Ctrl+Shift+L`, trên Mac là `Cmd+Shift+L`),
   bấm **Điền** ở tài khoản muốn dùng.
 - Mã OTP được điền khi trang có ô nhập mã. Nếu ô đó ở bước sau, KaiPass tự điền tiếp khi bạn đã
-  chọn tài khoản từ gợi ý trên trang (xem *Tự đăng nhập*). Dùng nút **Điền** trong popup thì mã được
-  copy sẵn để dán.
+  chọn tài khoản từ gợi ý trên trang (xem *Tự đăng nhập*). Trang chưa có ô nhập mã thì KaiPass chép
+  sẵn mã vào clipboard và báo ở cuối trang, để dán ở bước sau.
+- **Điền ô bất kỳ:** khi KaiPass không tự nhận ra ô (trang lạ, ô "Mã nhân viên"…), bấm chuột phải vào
+  ô → **Điền bằng KaiPass**, hoặc đứng trong ô rồi bấm `Alt+Shift+K` (đổi ở
+  `chrome://extensions/shortcuts`). Chọn tài khoản là điền tên đăng nhập vào ô đó (và mật khẩu vào ô
+  mật khẩu kế tiếp), hoặc mật khẩu nếu đó là ô mật khẩu.
+- **Thẻ và địa chỉ:** ở form thanh toán và form giao hàng, bấm vào ô số thẻ hay ô địa chỉ là KaiPass
+  gợi ý các mục *Thẻ* (có trường "Số thẻ") và *Giấy tờ* (có trường "Địa chỉ") đã lưu: điền chủ thẻ,
+  số thẻ, hạn (kể cả dạng hai ô chọn tháng / năm), CVV; hoặc họ tên, địa chỉ, điện thoại, email.
+  Danh sách chỉ hiện 4 số cuối. Chỉ điền vào trang HTTPS.
+- **Email riêng cho từng trang** (Cài đặt → Gợi ý trên web, mặc định tắt): ở ô email của trang đăng
+  ký, KaiPass đề nghị địa chỉ dạng `ten+shopee@gmail.com`. Thư vẫn về hộp thư của bạn (Gmail,
+  Outlook, iCloud, Proton, Fastmail đều nhận dấu +); bị spam hay rò rỉ là biết ngay trang nào làm lộ.
+- **Cài đặt cho từng trang:** trong popup, bấm ⚙ cạnh tên trang để tắt riêng cho trang đó biểu tượng
+  trong ô, thẻ gợi ý, tự đăng nhập, gợi ý mật khẩu mạnh hoặc hỏi lưu. Danh sách các trang đã chỉnh ở
+  Cài đặt → Gợi ý trên web.
+- **Gợi ý ở đâu, theo từng mục:** trong ô sửa mục có *Gợi ý tự điền ở*: mọi trang cùng tên miền (mặc
+  định), chỉ đúng địa chỉ đó (ví dụ chỉ `admin.congty.vn`, không phải `congty.vn`), hoặc không gợi ý.
+  **+ Địa chỉ khác** thêm địa chỉ thứ hai cho cùng tài khoản.
 - Một tài khoản được gợi ý khi địa chỉ đã lưu cùng **site** với trang (ví dụ mọi trang
   `*.amazon.com`), xếp địa chỉ giống nhất lên trước. "Site" theo Public Suffix List, nên
   `ai-do.github.io` và `ke-xau.github.io` là hai site khác nhau, và không bao giờ gợi ý trên
@@ -256,6 +280,9 @@ Cùng giao diện với bản web, trong một cửa sổ riêng, cộng thêm n
   trên mọi màn hình.
 - **Clipboard tự xoá** sau 30 giây, kể cả khi cửa sổ KaiPass không ở trên cùng.
 - **Touch ID** trên máy Mac (Cài đặt → Bảo mật). Windows và Linux chưa có mở khoá bằng vân tay.
+- **Tìm nhanh từ mọi ứng dụng:** đang ở app nào cũng bấm `Ctrl+Shift+Space` (Mac: `Cmd+Shift+Space`),
+  gõ vài chữ, **Enter** chép mật khẩu, **Shift+Enter** chép tên đăng nhập, **Ctrl+Enter** chép mã OTP;
+  KaiPass tự ẩn để bạn dán ngay. Đang khoá thì mở khoá trước. Tắt ở Cài đặt → Thiết bị này.
 - Thu hẹp cửa sổ thì app chuyển sang bố cục gọn như trên điện thoại.
 
 Tự điền trên trình duyệt vẫn do **extension** đảm nhiệm; app máy tính và extension dùng chung vault
@@ -379,6 +406,28 @@ khoá khôi phục. Bản ghi này (đã mã hoá) nằm trên thiết bị và,
 `kaipass-recovery.json` cạnh vault. Ai có khoá khôi phục **và** quyền vào Drive (hoặc thiết bị) của
 bạn sẽ mở được vault, nên hãy giữ khoá này cẩn thận như master password.
 
+### Truy cập khẩn cấp
+
+Cho người bạn tin cậy (vợ chồng, bố mẹ, con) mở được vault nếu bạn gặp chuyện, mà bình thường họ
+không mở được:
+
+1. **Cài đặt → Bảo mật → Truy cập khẩn cấp → Thêm người**, nhập tên người đó và master password.
+   KaiPass tải về **trang khẩn cấp** (`KaiPass-khan-cap-<tên>.html`) có mã khẩn cấp và hướng dẫn. Đưa
+   file (hoặc bản in) cho người đó cất giữ.
+2. Vault trên Drive: bật [Trình quản lý tài khoản không hoạt động](https://myaccount.google.com/inactive)
+   của Google, thêm email người đó và chia sẻ Google Drive. Khi tài khoản của bạn không được dùng trong
+   số tháng bạn chọn, Google báo trước cho bạn qua email và điện thoại, rồi mới gửi cho họ link tải
+   dữ liệu Drive. Vault chỉ trên thiết bị: bấm **Tải file khẩn cấp**, cất cùng bản sao lưu `.kdbx` ở nơi
+   người thân lấy được khi cần.
+3. Khi cần, người đó mở KaiPass trên trình duyệt hoặc thiết bị chưa có vault → **Truy cập khẩn cấp**
+   → chọn `kaipass.kdbx`, `kaipass-emergency.json` và trang khẩn cấp (hoặc ảnh chụp bản in, hoặc gõ
+   mã). Vault mở ra trên thiết bị của họ.
+
+KaiPass không có máy chủ, nên thời gian chờ là của Google: chừng nào bạn còn dùng tài khoản Google,
+người thân không lấy được file vault và file khẩn cấp; chỉ có mã thì không mở được gì. Bấm 🗑 cạnh
+tên một người là mã của họ hết hiệu lực ngay. Đổi master password thì các mã vẫn dùng được (giống
+khoá khôi phục).
+
 ### Xoá dữ liệu trên thiết bị
 
 Nút xoá không còn ở màn hình khoá. Nó nằm trong **Quên master password?** và **Cài đặt → Thiết bị
@@ -435,6 +484,16 @@ Với OTP, nhờ người gửi kèm chuỗi `otpauth://`.
 
 Khi người khác chia sẻ một mục từ 1Password kèm OTP, hãy nhờ họ gửi chuỗi `otpauth://…` (trong
 1Password: Edit mục đó, copy nội dung ô one-time password), rồi dán vào ô "Mã bí mật OTP".
+
+## Chuyển từ Chrome, Google Password Manager, Bitwarden…
+
+1. Xuất mật khẩu ra CSV: Chrome `chrome://password-manager/settings` → **Tải xuất mật khẩu**; Google
+   Password Manager `passwords.google.com` → Cài đặt → Xuất; Edge, Firefox (`about:logins` → ⋯ → Xuất),
+   Safari (File → Xuất → Mật khẩu), Bitwarden (Công cụ → Xuất kho, định dạng CSV), LastPass.
+2. Trong KaiPass: **Cài đặt → Dữ liệu → Nhập từ Chrome, Google, Bitwarden…**, chọn file.
+3. Mục đã có sẵn (cùng tên đăng nhập, mật khẩu, địa chỉ) không nhập lại. Thư mục của Bitwarden và
+   LastPass được giữ; thẻ và ghi chú của Bitwarden bị bỏ qua.
+4. Xoá file CSV (nó chứa mật khẩu chưa mã hoá).
 
 ## Gộp vault của tài khoản khác (hoặc file KeePass)
 

@@ -307,7 +307,12 @@ Object.assign(handlers, {
   },
   /** After copying from the quick search: step aside so the user is back in the app they came from. */
   hideWindow: () => {
-    if (TEST) global.__kaipassHidden = (global.__kaipassHidden || 0) + 1;
+    // Test machines have no window manager: minimizing there leaves the window in a state where
+    // later resizes are lost. Count the call instead.
+    if (TEST) {
+      global.__kaipassHidden = (global.__kaipassHidden || 0) + 1;
+      return;
+    }
     if (!win) return;
     if (isMac) app.hide();
     else win.minimize();

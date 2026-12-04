@@ -5,6 +5,7 @@ const kitLib = () => import('../lib/recoveryKit');
 import { Drive } from '../lib/drive';
 import { disableBio } from '../lib/bio';
 import { findRecovery, recoverPassword, resealRecovery, type RecoveryRecord } from '../lib/recovery';
+import { resealEmergency } from '../lib/emergency';
 import { storedVaultBytes, wipeDevice, type Meta, type Session } from '../lib/session';
 import { Brand, downloadBytes, errorText, Icon, InfoTip, Modal, passwordProblem, SecretInput, TextInput, useToast } from './bits';
 
@@ -235,6 +236,7 @@ export function ResetPassword({ session, onDone }: { session: Session; onDone: (
       await session.vault.changePassword(pw);
       await session.commit();
       await resealRecovery(pw, session.drive);
+      await resealEmergency(pw, session.drive);
       await disableBio();
       toast('Đã đặt master password mới');
       onDone(pw);

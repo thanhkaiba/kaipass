@@ -14,6 +14,7 @@ import { HealthDialog } from './Health';
 import { QuickSearch, useQuickShortcut } from './QuickSearch';
 import { SiteRulesDialog } from './SiteRules';
 import { pushRecovery } from '../lib/recovery';
+import { pushEmergency } from '../lib/emergency';
 import { cleanupExpiredShares, sharedToDraft, takeIncoming } from '../lib/share';
 import type { OtpAccount } from '../lib/qr';
 import { AiPasteDialog } from './AiPaste';
@@ -125,6 +126,7 @@ export function Main({
     if (session.drive) {
       void cleanupExpiredShares(session.drive).catch(() => {});
       void pushRecovery(session.drive).catch(() => {});
+      void pushEmergency(session.drive).catch(() => {});
     }
   }, [session]);
 

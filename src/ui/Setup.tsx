@@ -7,6 +7,7 @@ import { ForgotDialog } from './Forgot';
 import { FILE_NAME, Session } from '../lib/session';
 import { Vault } from '../lib/vault';
 import { Brand, CopyBtn, errorText, Icon, IconButton, InfoTip, passwordProblem, SecretInput, TextInput } from './bits';
+import { EmergencyOpen } from './Emergency';
 
 const ENV_CLIENT_ID: string = GOOGLE_CLIENT_ID;
 const CLIENT_ID_KEY = 'kaipass.clientId';
@@ -103,6 +104,7 @@ type Step =
   | { k: 'choose' }
   | { k: 'local' }
   | { k: 'file' }
+  | { k: 'emergency' }
   | { k: 'drive' }
   | { k: 'drive-new'; drive: Drive }
   | { k: 'drive-existing'; drive: Drive; bytes: ArrayBuffer; remote: { id: string; rev: string } };
@@ -215,6 +217,11 @@ export function Setup({
               <Choice icon="device" title="Chỉ lưu trên thiết bị này" sub="Không đồng bộ" onClick={() => go({ k: 'local' })} />
               <Choice icon="upload" title="Mở file .kdbx có sẵn" sub="Bản sao lưu hoặc file KeePass" onClick={() => go({ k: 'file' })} />
             </div>
+            <div className="panel-foot">
+              <button type="button" className="link subtle" onClick={() => go({ k: 'emergency' })}>
+                Truy cập khẩn cấp
+              </button>
+            </div>
           </>
         )}
 
@@ -279,6 +286,13 @@ export function Setup({
             <button className="primary" disabled={busy || !pw || !file}>
               {busy ? 'Đang mở…' : 'Mở file'}
             </button>
+          </>
+        )}
+
+        {step.k === 'emergency' && (
+          <>
+            {heading('Truy cập khẩn cấp')}
+            <EmergencyOpen busy={busy} onOpened={(vault, password) => run(async () => onReady(await Session.adoptLocal(vault), password))} />
           </>
         )}
 

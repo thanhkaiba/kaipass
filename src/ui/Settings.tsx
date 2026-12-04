@@ -5,6 +5,8 @@ import { bioEnrolled, bioSupported, disableBio, enrollBio } from '../lib/bio';
 import { Drive, preloadGoogle } from '../lib/drive';
 import { importCsv, type CsvImport } from '../lib/csvImport';
 import { AliasSetting, ManualFillSetting, SiteRulesList } from './SiteRules';
+import { EmergencySettings } from './Emergency';
+import { resealEmergency } from '../lib/emergency';
 import { importOnePux, type ImportResult } from '../lib/onepux';
 import { desktop, desktopInfo, type DesktopInfo } from '../lib/desktop';
 import { isAndroid, isDesktop, isExtension, isPopup } from '../lib/platform';
@@ -234,6 +236,7 @@ export function Settings({
       await session.commit();
       await remember(newPw, autoLockMinutes());
       await resealRecovery(newPw, session.drive);
+      await resealEmergency(newPw, session.drive);
       if (bio) {
         await disableBio();
         setBio(false);
@@ -445,6 +448,8 @@ export function Settings({
                         </div>
                       </div>
                     )}
+
+                    <EmergencySettings session={session} />
 
                     <Setting icon="lock" title="Master password">
                       <button type="button" onClick={() => setChanging(!changing)} aria-expanded={changing}>

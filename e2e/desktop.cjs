@@ -212,6 +212,8 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await page.getByRole('navigation', { name: 'Điều hướng' }).waitFor();
     check('thu hẹp cửa sổ thì chuyển sang bố cục gọn', await page.getByRole('navigation', { name: 'Điều hướng' }).isVisible());
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1180, 780));
+    // The page takes a moment to see the new size; clicking before that hits the narrow layout.
+    await page.waitForFunction(() => innerWidth > 1000);
 
     // ---- Claude Code on this computer instead of an API key ----
     const aiItem = (o) => ({ type: 'login', title: '', username: '', password: '', url: '', otp: '', notes: '', fields: [], ...o });
