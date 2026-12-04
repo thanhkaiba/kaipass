@@ -972,6 +972,13 @@ function SetupTokenGuide({ installed }: { installed: boolean }) {
   );
 }
 
+function notInstalled(): string {
+  const os = osOf();
+  return os === 'win'
+    ? 'Chưa thấy Claude Code (claude.exe) trên máy này. Cài bằng lệnh ở bước 2 trong PowerShell (bộ cài chính thức; bản cài bằng npm không dùng được), rồi đóng và mở lại KaiPass Desktop.'
+    : `Chưa thấy lệnh "claude" trên máy này. Cài bằng lệnh ở bước 2, rồi ${os === 'mac' ? 'thoát hẳn KaiPass Desktop (⌘+Q)' : 'đóng'} và mở lại KaiPass Desktop.`;
+}
+
 function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: AiSettingKey, value: string) => Promise<void> }) {
   const toast = useToast();
   const [status, setStatus] = useState<ClaudeCodeStatus | null>(null);
@@ -989,6 +996,7 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
       const s = await claudeCodeStatus(t, verify);
       setStatus(s);
       if (s.error) setError(s.error);
+      else if (!s.installed) setError(notInstalled());
       return s;
     } catch (e) {
       setStatus(null);
@@ -1005,14 +1013,22 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
   }, []);
 
   const saveToken = async () => {
+    setError('');
     // A long token wraps in the Terminal and is often copied with the line breaks.
     const t = draft.replace(/\s+/g, '');
+    if (!t.includes('sk-ant-')) {
+      // Most often: the code the browser shows after "Authorize", which belongs in the Terminal.
+      setError(
+        'Đây chưa phải token. Mã hiện trên trang của Claude sau khi bấm Authorize phải dán vào Terminal (chỗ lệnh "claude setup-token" đang chờ) rồi Enter. Terminal sẽ in ra token bắt đầu bằng sk-ant-oat01-: copy dòng đó dán vào đây.',
+      );
+      return;
+    }
     if (!/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(t)) {
-      setError('Token không đúng dạng. Token từ "claude setup-token" bắt đầu bằng sk-ant-oat…, dán nguyên một dòng.');
+      setError('Token không đúng dạng: chỉ copy phần bắt đầu bằng sk-ant-oat01- cho tới hết token, không lấy chữ xung quanh.');
       return;
     }
     const s = await check(t, true, true);
-    if (!s?.installed) return;
+    if (!s?.installed) return; // check() has said why
     if (!s.loggedIn) {
       setError(`Claude Code không nhận token này. Chạy lại "claude setup-token" rồi dán token mới.${s.error ? ` (${s.error})` : ''}`);
       return;
@@ -1044,7 +1060,7 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
           Kiểm tra
         </button>
       </Setting>
-      {error && (
+      {error && !editing && (
         <div className="setting-panel">
           <p className="error" role="alert">
             <Icon name="alert" />
@@ -1081,10 +1097,27 @@ function ClaudeCodeSettings({ token, onSave }: { token: string; onSave: (key: Ai
             <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void saveToken()}>
               {busy ? 'Đang kiểm tra…' : 'Kiểm tra và lưu'}
             </button>
-            <button type="button" onClick={() => setEditing(false)}>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setError('');
+              }}
+            >
               Huỷ
             </button>
           </div>
+          {busy && (
+            <p className="muted small" role="status">
+              Đang chạy thử Claude Code với token này, có thể mất tới một phút…
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              <Icon name="alert" />
+              <span>{error}</span>
+            </p>
+          )}
         </div>
       )}
     </>

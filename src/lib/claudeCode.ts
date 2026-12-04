@@ -36,7 +36,8 @@ const NO_HOST =
 /** Extension only: asks for the "talk to apps on this computer" permission. Call it from a click. */
 export async function allowClaudeCode(): Promise<boolean> {
   if (!isExtension) return true;
-  if (await chrome.permissions.contains({ permissions: ['nativeMessaging'] })) return true;
+  // Straight from the click: awaiting anything first can lose the click, and Chrome then refuses
+  // to ask. Already allowed resolves true without a prompt.
   return chrome.permissions.request({ permissions: ['nativeMessaging'] });
 }
 

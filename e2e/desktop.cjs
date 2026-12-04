@@ -225,12 +225,17 @@ const waitStatus = (page, s) => page.getByTestId('sync-status').and(page.locator
     await settings.getByText('Claude Code 9.9.9 · chưa đăng nhập').waitFor();
     check('Claude Code: thấy lệnh claude trên máy, báo rõ khi chưa đăng nhập', true);
     await settings.getByRole('button', { name: 'Thêm', exact: true }).click();
-    await settings.getByLabel('Token Claude Code').fill('not a token');
+    // The code the browser shows after "Authorize" belongs in the Terminal, not here.
+    await settings.getByLabel('Token Claude Code').fill('Qx7mP2vK9sLw4RtY8nB3#a9Fz2Lk7Wq1');
     await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
-    check('Claude Code: token sai dạng bị chặn ngay', await settings.getByText('Token không đúng dạng').isVisible());
+    const tokenPanel = settings.locator('.setting-panel', { has: page.getByLabel('Token Claude Code') });
+    check('Claude Code: dán nhầm mã của trình duyệt thì bảo dán vào Terminal, báo ngay dưới nút', (await tokenPanel.getByRole('alert').textContent()).includes('Đây chưa phải token'));
+    await settings.getByLabel('Token Claude Code').fill('Your token: sk-ant-oat01-abc!!');
+    await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
+    check('Claude Code: token sai dạng bị chặn ngay', (await tokenPanel.getByRole('alert').textContent()).includes('Token không đúng dạng'));
     await settings.getByLabel('Token Claude Code').fill('sk-ant-oat01-revoked-token');
     await settings.getByRole('button', { name: 'Kiểm tra và lưu' }).click();
-    const refused = await settings.getByText('Claude Code không nhận token này', { exact: false }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+    const refused = await tokenPanel.getByText('Claude Code không nhận token này', { exact: false }).waitFor({ timeout: 10000 }).then(() => true, () => false);
     check('Claude Code: token đã thu hồi không được lưu (thử một yêu cầu thật, không tin auth status)', refused && (await settings.getByText('Không dùng: theo đăng nhập sẵn').isVisible()));
     check('có hướng dẫn chạy "claude setup-token" kèm lệnh cài theo hệ điều hành', (await settings.getByTestId('setup-token-guide').textContent()).includes('claude setup-token') && (await settings.getByTestId('setup-token-guide').textContent()).includes('https://claude.ai/install.sh'));
     await shot('claude-token-guide');
