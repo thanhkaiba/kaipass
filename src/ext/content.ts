@@ -234,7 +234,12 @@ declare const __KAIPASS_TEST__: boolean;
   .more { width: 100%; margin-top: 4px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: #2f6bff; font-weight: 600; }
   .more:hover { background: #e9f0ff; }
   .who { margin: 0 4px 10px; padding: 8px 10px; border-radius: 8px; background: #eef1f6; }
+  .who { display: block; }
   .who .user { font-size: 13px; }
+  .who-label { font-size: 11px; color: #5d667a; margin-bottom: 2px; }
+  .who-name { display: block; width: 100%; margin: 0 0 4px; padding: 6px 8px; border: 1px solid #d9dee8; border-radius: 6px;
+    background: #fff; color: #1b2030; font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .who-name:focus { outline: 2px solid #2f6bff; outline-offset: -1px; border-color: transparent; }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 4px 2px; }
   .buttons .action { margin: 0; }
   .ghost { padding: 7px 12px; border: 1px solid #d9dee8; border-radius: 8px; background: transparent; color: #1b2030; }
@@ -248,6 +253,8 @@ declare const __KAIPASS_TEST__: boolean;
     .panel, .toast, .save, .pk { background: #1b1f2a; color: #e8ebf2; border-color: #323a4c; }
     .ghost { color: #e8ebf2 !important; border-color: #323a4c !important; }
     .who { background: #242a38 !important; }
+    .who-name { background: #1b1f2a; color: #e8ebf2; border-color: #323a4c; }
+    .who-label { color: #9aa3b8; }
     .row:hover, .row:focus-visible { background: #1f2d4a; }
     .avatar:not(.brand) { background: #242a38; color: #6a9cf5; }
     .gen { background: #242a38; }
@@ -766,8 +773,25 @@ declare const __KAIPASS_TEST__: boolean;
     const close = el('button', 'x', '×');
     close.setAttribute('aria-label', 'Đóng');
     head.append(logo, title, close);
-    const who = el('div', 'who');
-    who.append(el('div', 'title', reply.username || '(không có tên đăng nhập)'), el('div', 'user', '••••••••••'));
+    // The username can be typed or corrected here: pages often hide it on another step, or the
+    // box KaiPass picked was not the account name.
+    const who = el('label', 'who');
+    const name = el('input', 'who-name');
+    name.type = 'text';
+    name.value = reply.username ?? '';
+    name.placeholder = 'Tên đăng nhập hoặc email';
+    name.autocomplete = 'off';
+    name.spellcheck = false;
+    name.setAttribute('aria-label', 'Tên đăng nhập');
+    // Keystrokes stay with KaiPass: the page's own shortcuts must not react to them.
+    for (const type of ['keydown', 'keyup', 'keypress', 'input', 'paste']) name.addEventListener(type, (e) => e.stopPropagation());
+    name.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.isTrusted) {
+        e.preventDefault();
+        answer('save');
+      }
+    });
+    who.append(el('div', 'who-label', 'Tên đăng nhập'), name, el('div', 'user', '••••••••••'));
     const buttons = el('div', 'buttons');
     const save = el('button', 'action', reply.prompt === 'update' ? 'Cập nhật' : 'Lưu');
     const later = el('button', 'ghost', 'Để sau');
@@ -776,7 +800,7 @@ declare const __KAIPASS_TEST__: boolean;
     saveCard.append(head, who, buttons);
     const answer = (action: 'save' | 'dismiss' | 'never') => {
       saveCard.style.display = 'none';
-      void ask({ type: 'saveAnswer', action });
+      void ask({ type: 'saveAnswer', action, ...(action === 'save' ? { username: name.value.trim() } : {}) });
     };
     onTrusted(save, () => answer('save'));
     onTrusted(later, () => answer('dismiss'));
@@ -784,6 +808,8 @@ declare const __KAIPASS_TEST__: boolean;
     onTrusted(never, () => answer('never'));
     mount();
     saveCard.style.display = 'block';
+    // Nothing was found to call the account: ask for it straight away.
+    if (!name.value) name.focus({ preventScroll: true });
   }
 
   const usernameNear = (pw: HTMLInputElement | null, scope: ParentNode): string => {
@@ -847,7 +873,7 @@ declare const __KAIPASS_TEST__: boolean;
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.isTrusted && e.key === 'Enter' && e.composedPath()[0] instanceof HTMLInputElement) capture(e.composedPath()[0]);
+      if (e.isTrusted && e.key === 'Enter' && e.composedPath()[0] instanceof HTMLInputElement && !e.composedPath().includes(host)) capture(e.composedPath()[0]);
     },
     true,
   );
@@ -858,7 +884,7 @@ declare const __KAIPASS_TEST__: boolean;
     'focusin',
     (e) => {
       const target = e.composedPath()[0];
-      if (target === host) return;
+      if (target === host || e.composedPath().includes(host)) return;
       const role = roleOf(target);
       const other = !role && (formKindOf(target) || signupEmailBox(target));
       if (role || other) {
@@ -887,7 +913,7 @@ declare const __KAIPASS_TEST__: boolean;
   document.addEventListener(
     'mousedown',
     (e) => {
-      if (!e.isTrusted || e.composedPath()[0] === host) return;
+      if (!e.isTrusted || e.composedPath()[0] === host || e.composedPath().includes(host)) return;
       const target = e.composedPath()[0];
       const formKind = roleOf(target) ? null : formKindOf(target);
       if (roleOf(target)) {

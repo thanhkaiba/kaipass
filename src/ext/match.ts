@@ -203,7 +203,8 @@ export type Request =
   | { type: 'sawUsername'; username: string }
   | { type: 'captured'; username: string; password: string }
   | { type: 'pendingSave' }
-  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never' };
+  /** `username`: as the user left it in the card (they may type or correct it there). */
+  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never'; username?: string };
 
 export interface PendingSave {
   host: string;

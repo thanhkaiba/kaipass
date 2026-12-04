@@ -82,6 +82,7 @@ const PAGES = {
   '/spa': `<div><input id="u" autocomplete="username"><input id="p" type="password"><button type="button" id="go">Sign in</button></div><p id="msg"></p>
     <script>document.getElementById('go').addEventListener('click', () => { document.getElementById('msg').textContent = 'Welcome'; });</script>`,
   '/welcome': `<h1>Welcome</h1>`,
+  '/pw-only': `<h1>Enter your password</h1><form method="post" action="/welcome"><input name="password" type="password" autocomplete="current-password"><button type="submit">Unlock</button></form>`,
   '/checkout': `<h1>Thanh toán</h1><form><input name="ccname" autocomplete="cc-name"><input name="ccnum" autocomplete="cc-number"><input name="ccexp" autocomplete="cc-exp" placeholder="MM/YY"><input name="cvc" autocomplete="cc-csc"></form>`,
   '/checkout2': `<form><input name="cardnumber" placeholder="Card number"><select name="exp-month">${Array.from({ length: 12 }, (_, i) => `<option>${String(i + 1).padStart(2, '0')}</option>`).join('')}</select><select name="exp-year">${[2027, 2028, 2029, 2030].map((y) => `<option>${y}</option>`).join('')}</select><input name="cvv" placeholder="CVV"></form>`,
   '/shipping': `<h1>Giao hàng</h1><form><input name="fullname" autocomplete="name"><textarea name="address" autocomplete="street-address"></textarea><input name="phone" autocomplete="tel"></form>`,
@@ -405,6 +406,8 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
       throw new Error('fill index never reached the expected state');
     };
     const saveCard = ui.locator('.save');
+    /** The account name as the save card shows it (an editable box). */
+    const savedName = () => saveCard.getByRole('textbox', { name: 'Tên đăng nhập' }).inputValue();
     const signIn = async (origin, user, pass) => {
       await site.goto(`${origin}/signin`);
       await site.locator('[name=email]').fill(user);
@@ -422,7 +425,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
 
     await signIn(ip, 'bob', 'pw-bob-1');
     await saveCard.waitFor({ state: 'visible', timeout: 10000 });
-    check('đăng nhập bằng tài khoản mới: hỏi lưu ở trang kế tiếp', (await saveCard.textContent()).includes('Lưu đăng nhập') && (await saveCard.textContent()).includes('bob'));
+    check('đăng nhập bằng tài khoản mới: hỏi lưu ở trang kế tiếp', (await saveCard.textContent()).includes('Lưu đăng nhập') && (await savedName()) === 'bob');
     check('thẻ hỏi lưu không hiện mật khẩu', !(await saveCard.textContent()).includes('pw-bob-1'));
     if (shots) await site.screenshot({ path: join(shots, 'save-card.png') });
     await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
@@ -458,7 +461,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ui.locator('.panel .wide').click();
     check('điền vào cả ô mật khẩu và ô nhập lại', (await site.locator('[name=password]').inputValue()) === strong && (await site.locator('[name=password_confirm]').inputValue()) === strong);
     await saveCard.waitFor({ state: 'visible', timeout: 10000 });
-    check('hỏi lưu ngay khi dùng mật khẩu vừa tạo', (await saveCard.textContent()).includes('dave@example.com') && !(await saveCard.textContent()).includes(strong));
+    check('hỏi lưu ngay khi dùng mật khẩu vừa tạo', (await savedName()) === 'dave@example.com' && !(await saveCard.textContent()).includes(strong));
     await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
     await waitIndex((list) => list.some((e) => e.username === 'dave@example.com'));
     check('mật khẩu vừa tạo nằm trong vault', (await fillIndex()).find((e) => e.username === 'dave@example.com').password === strong);
@@ -617,7 +620,7 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await site.getByRole('button', { name: 'Sign in' }).click();
     await site.waitForURL(/\/welcome$/);
     await saveCard.waitFor({ state: 'visible', timeout: 10000 });
-    check('đăng nhập hai bước: nhớ tên đăng nhập ở bước đầu', (await saveCard.textContent()).includes('carol'));
+    check('đăng nhập hai bước: nhớ tên đăng nhập ở bước đầu', (await savedName()) === 'carol');
     await saveCard.getByRole('button', { name: 'Không bao giờ cho trang này' }).click();
     await signIn(ip, 'dave', 'pw-dave');
     await site.waitForTimeout(1500);
@@ -628,11 +631,32 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await site.locator('#p').fill('pw-erin');
     await site.locator('#go').click();
     await saveCard.waitFor({ state: 'visible', timeout: 10000 });
-    check('trang không chuyển (app một trang): vẫn hỏi lưu', (await saveCard.textContent()).includes('erin'));
+    check('trang không chuyển (app một trang): vẫn hỏi lưu', (await savedName()) === 'erin');
     await saveCard.getByRole('button', { name: 'Để sau' }).click();
     await site.reload();
     await site.waitForTimeout(1500);
     check('bấm "Để sau": không hỏi lại khi tải lại trang', !(await saveCard.isVisible()));
+
+    // A page that only asks for the password: the account name is typed into the card.
+    await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.neverSave': [] }));
+    await site.goto(`${ip}/pw-only`);
+    await site.locator('[name=password]').fill('pw-frank');
+    await site.getByRole('button', { name: 'Unlock' }).click();
+    await site.waitForURL(/\/welcome$/);
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('không tìm thấy tên đăng nhập: thẻ hỏi lưu có ô để gõ, con trỏ đặt sẵn ở đó', (await savedName()) === '' && (await saveCard.getByRole('textbox', { name: 'Tên đăng nhập' }).evaluate((i) => i.getRootNode().activeElement === i)));
+    await site.evaluate(() => {
+      window.__keys = 0;
+      document.addEventListener('keydown', () => window.__keys++);
+    });
+    await site.keyboard.type('frank@example.com');
+    if (shots) await site.screenshot({ path: join(shots, 'save-card-name.png') });
+    check('gõ trong thẻ: trang không nhận được phím', (await site.evaluate(() => window.__keys)) === 0);
+    await site.keyboard.press('Enter');
+    await waitIndex((all) => all.some((e) => e.password === 'pw-frank'));
+    check('Enter trong thẻ là lưu, với tên vừa gõ', (await fillIndex()).find((e) => e.password === 'pw-frank')?.username === 'frank@example.com');
+    await ext.evaluate((h) => chrome.storage.local.set({ 'kaipass.neverSave': [h] }), new URL(ip).hostname);
+
 
     // Turning the suggestion card off in settings is respected.
     await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.inline': { icon: true, toast: false } }));
@@ -758,6 +782,22 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     check('trang khác vẫn theo cài đặt chung', await ui.locator('.badge').isVisible());
     await ext.evaluate(() => chrome.storage.local.remove('kaipass.sites'));
     await openPopup();
+
+    // Only one login saved for the page: the card names it; another name typed there is another account.
+    await site.goto(`http://localhost:${PORT}/pw-only`);
+    await site.locator('[name=password]').fill('pw-grace');
+    await site.getByRole('button', { name: 'Unlock' }).click();
+    await site.waitForURL(/\/welcome$/);
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('trang chỉ hỏi mật khẩu, trang có một tài khoản: thẻ ghi sẵn tên tài khoản đó', (await savedName()) === 'alice@example.com' && (await saveCard.textContent()).includes('Cập nhật mật khẩu'));
+    await saveCard.getByRole('textbox', { name: 'Tên đăng nhập' }).fill('grace@example.com');
+    await saveCard.getByRole('button', { name: 'Cập nhật', exact: true }).click();
+    await waitIndex((all) => all.some((e) => e.password === 'pw-grace'));
+    const afterGrace = await fillIndex();
+    check(
+      'đổi tên trong thẻ: lưu thành tài khoản mới, không ghi đè tài khoản cũ',
+      afterGrace.find((e) => e.password === 'pw-grace')?.username === 'grace@example.com' && afterGrace.find((e) => e.username === 'alice@example.com')?.password === 's3cret-pw',
+    );
 
     // Claude Code on this computer, reached through KaiPass Desktop's native messaging host.
     writeFileSync(claudeReply, JSON.stringify({ items: [{ type: 'login', title: 'Zalo', username: '0901234567', password: 'zalo-pass', url: '', otp: '', notes: '', fields: [] }] }));

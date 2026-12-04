@@ -191,7 +191,8 @@ async function neverSave(): Promise<string[]> {
 }
 
 /** Decides whether a login typed into a page is new, a changed password, or already saved. */
-async function judge(host: string, username: string, password: string): Promise<{ prompt: PendingSave['prompt'] | null; id?: string }> {
+/** `name`: the saved login's username, when the capture had none and is taken as that login. */
+async function judge(host: string, username: string, password: string): Promise<{ prompt: PendingSave['prompt'] | null; id?: string; name?: string }> {
   if (!password || !(await prefs(host)).save) return { prompt: null };
   const entries = await entriesFor(host);
   const same = entries.filter((e) => e.username.toLowerCase() === username.toLowerCase());
@@ -202,7 +203,7 @@ async function judge(host: string, username: string, password: string): Promise<
   // Saved a moment ago with a generated password, before the username was typed: complete it.
   const nameless = entries.find((e) => !e.username && e.password === password);
   if (username && nameless) return { prompt: 'update', id: nameless.id };
-  if (!username && entries.length === 1) return { prompt: 'update', id: entries[0].id };
+  if (!username && entries.length === 1) return { prompt: 'update', id: entries[0].id, name: entries[0].username };
   return { prompt: 'new' };
 }
 
@@ -364,14 +365,14 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     await setPending(tabId, {
       host,
       origin: new URL(sender.url!).origin,
-      username,
+      username: username || verdict.name || '',
       password,
       prompt: verdict.prompt,
       id: verdict.id,
       at: Date.now(),
       lastUsername: username,
     });
-    return { prompt: verdict.prompt, username, host } satisfies SavePromptReply;
+    return { prompt: verdict.prompt, username: username || verdict.name || '', host } satisfies SavePromptReply;
   }
 
   if (req.type === 'pendingSave') {
@@ -394,7 +395,18 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     if (req.action !== 'save') return { ok: true };
     const record = await unlocked();
     if (!record) return { ok: false };
-    await saveLogin(record.password, p);
+    let login = p;
+    if (typeof req.username === 'string') {
+      const username = req.username.trim().slice(0, 256);
+      if (username !== p.username) {
+        // A name typed or changed in the card: work out again which login it is, so a different
+        // account becomes a new login instead of overwriting the one the card was about.
+        const verdict = await judge(host, username, p.password);
+        if (!verdict.prompt) return { ok: true };
+        login = { ...p, username, prompt: verdict.prompt, id: verdict.id };
+      }
+    }
+    await saveLogin(record.password, login);
     return { ok: true };
   }
 
