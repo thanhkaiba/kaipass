@@ -13,7 +13,8 @@ import { parseOtp, totp } from '../lib/totp';
 import { bumpUsage, lastTouched, readUsage } from '../lib/usage';
 import { stillInUse } from './browser';
 import { createPasskey, rpIdAllowed, signWithPasskey } from '../lib/passkey';
-import { backgroundSync, saveLogin, savePasskey } from './worker-vault';
+import { backgroundSync, saveCard, saveLogin, savePasskey } from './worker-vault';
+import { cardTitle, digitsOf, luhnOk, normalExpiry } from '../lib/forms';
 import {
   defaultInlinePrefs,
   FILL_INDEX_KEY,
@@ -31,6 +32,7 @@ import {
   PENDING_KEY,
   UNLOCK_KEY,
   type PendingSave,
+  type CardToSave,
   type SavePromptReply,
   type FillEntry,
   type FillReply,
@@ -175,7 +177,7 @@ async function setFlow(tabId: number, flow: Flow): Promise<void> {
 const PENDING_FOR_MS = 3 * 60_000;
 /** Signing in with Google can take longer: choosing the account, its own two-step check. */
 const SSO_PENDING_FOR_MS = 10 * 60_000;
-const expired = (p: PendingSave) => Date.now() - p.at > (p.provider ? SSO_PENDING_FOR_MS : PENDING_FOR_MS);
+const expired = (p: PendingSave) => Date.now() - p.at > (p.provider || p.card ? SSO_PENDING_FOR_MS : PENDING_FOR_MS);
 type PendingMap = Record<string, PendingSave & { lastUsername?: string }>;
 
 async function pendingMap(): Promise<PendingMap> {
@@ -189,6 +191,9 @@ async function setPending(tabId: number, value: (PendingSave & { lastUsername?: 
   for (const [k, v] of Object.entries(map)) if (expired(v)) delete map[k];
   await chrome.storage.session.set({ [PENDING_KEY]: map });
 }
+
+/** "•••• 1234 · 07/32": how the save card names a card, never with the whole number. */
+const cardSub = (c: CardToSave) => `•••• ${c.number.slice(-4)}${c.exp ? ` · ${c.exp}` : ''}`;
 
 async function neverSave(): Promise<string[]> {
   return ((await chrome.storage.local.get(NEVER_SAVE_KEY))[NEVER_SAVE_KEY] ?? []) as string[];
@@ -421,6 +426,31 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     return undefined;
   }
 
+  if (req.type === 'capturedCard') {
+    // Saved for the page the user is paying on, also when the card boxes sit in a frame.
+    const site = hostOf(sender.tab.url ?? sender.url ?? '');
+    const number = digitsOf(String(req.card?.number ?? ''));
+    if (!site || !luhnOk(number) || !(await unlocked()) || !(await prefs(site)).save) return { prompt: null } satisfies SavePromptReply;
+    const card = {
+      number,
+      name: String(req.card.name ?? '').trim().slice(0, 120) || undefined,
+      exp: normalExpiry(req.card.exp) || undefined,
+      csc: /^\d{3,4}$/.test(String(req.card.csc ?? '').trim()) ? String(req.card.csc).trim() : undefined,
+    };
+    const cards = (((await chrome.storage.session.get(FORM_INDEX_KEY))[FORM_INDEX_KEY] ?? []) as FormEntry[]).filter((e) => e.kind === 'card');
+    const same = cards.find((e) => e.values.number === number);
+    // Already kept: ask only when the card was renewed (a new expiry).
+    if (same && (!card.exp || normalExpiry(same.values.exp) === card.exp)) {
+      await setPending(tabId, undefined);
+      return { prompt: null } satisfies SavePromptReply;
+    }
+    const title = same?.title ?? cardTitle(number);
+    await setPending(tabId, { host: site, origin: new URL(sender.tab.url ?? sender.url!).origin, username: title, password: '', card, prompt: same ? 'update' : 'new', id: same?.id, at: Date.now() });
+    // Boxes in a frame (a payment provider's): the page itself shows the question.
+    if (sender.frameId) void chrome.tabs.sendMessage(tabId, { type: 'saveWait' }, { frameId: 0 }).catch(() => {});
+    return { prompt: same ? 'update' : 'new', username: title, host: site, card: cardSub(card) } satisfies SavePromptReply;
+  }
+
   if (req.type === 'ssoUsed') {
     if (host && (await entriesFor(host)).some((e) => e.id === req.id && e.sso)) void bumpUsage(req.id);
     return undefined;
@@ -428,16 +458,22 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
 
   if (req.type === 'pendingSave') {
     const p = (await pendingMap())[tabId];
-    if (!p || !(p.password || p.provider) || p.host !== host || expired(p) || !(await unlocked())) {
+    if (!p || !(p.password || p.provider || p.card) || p.host !== host || expired(p) || !(await unlocked())) {
       return { prompt: null } satisfies SavePromptReply;
     }
-    return { prompt: p.prompt, username: p.username, host: p.host, ...(p.provider ? { provider: p.provider } : {}) } satisfies SavePromptReply;
+    return {
+      prompt: p.prompt,
+      username: p.username,
+      host: p.host,
+      ...(p.provider ? { provider: p.provider } : {}),
+      ...(p.card ? { card: cardSub(p.card) } : {}),
+    } satisfies SavePromptReply;
   }
 
   if (req.type === 'saveAnswer') {
     const p = (await pendingMap())[tabId];
     await setPending(tabId, undefined);
-    if (!p || !(p.password || p.provider) || p.host !== host) return { ok: false };
+    if (!p || !(p.password || p.provider || p.card) || p.host !== host) return { ok: false };
     if (req.action === 'never') {
       const list = await neverSave();
       if (!list.includes(host)) await chrome.storage.local.set({ [NEVER_SAVE_KEY]: [...list, host] });
@@ -446,6 +482,11 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     if (req.action !== 'save') return { ok: true };
     const record = await unlocked();
     if (!record) return { ok: false };
+    if (p.card) {
+      const title = typeof req.username === 'string' && req.username.trim() ? req.username.trim().slice(0, 120) : p.username;
+      await saveCard(record.password, { id: p.id, title, card: p.card });
+      return { ok: true };
+    }
     let login = p;
     if (typeof req.username === 'string') {
       const username = req.username.trim().slice(0, 256);
@@ -522,7 +563,7 @@ chrome.runtime.onMessage.addListener((req: Request, sender, reply) => {
   } else {
     work = handle(req, sender);
   }
-  if ((req.type === 'captured' || req.type === 'sawUsername' || req.type === 'sso') && tabId !== undefined) {
+  if ((req.type === 'captured' || req.type === 'sawUsername' || req.type === 'sso' || req.type === 'capturedCard') && tabId !== undefined) {
     inFlight.set(tabId, work);
     void work.finally(() => inFlight.get(tabId) === work && inFlight.delete(tabId));
   }

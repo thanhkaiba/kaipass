@@ -8,7 +8,7 @@
  * only acts on real (trusted) clicks and key presses.
  */
 import { defaultGen, generatePassword } from '../lib/generator';
-import { digitsOf, splitExpiry } from '../lib/forms';
+import { digitsOf, luhnOk, normalExpiry, splitExpiry } from '../lib/forms';
 import { fillPage } from './fill';
 import { PROVIDERS, providerOfButton, providerOfHost, type Provider } from '../lib/sso';
 import type { FillReply, FormChoice, FormValues, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
@@ -132,7 +132,34 @@ declare const __KAIPASS_TEST__: boolean;
   const ADDRESS_AUTO: Record<string, AddressPart> = { name: 'name', 'street-address': 'street', 'address-line1': 'street', tel: 'tel', email: 'email' };
   /** The last word of autocomplete ("shipping street-address" → street-address). */
   const autoToken = (el: HTMLInputElement | HTMLSelectElement) => (el.getAttribute('autocomplete') ?? '').trim().toLowerCase().split(/\s+/).pop() ?? '';
-  const boxHint = (el: HTMLInputElement | HTMLSelectElement) => fold([el.name, el.id, el.getAttribute('placeholder') ?? '', el.getAttribute('aria-label') ?? ''].join(' '));
+  /**
+   * The words written next to a box: its <label>, or the short text just before it (forms laid out
+   * as "Expiration Date: [07] [2032]" with no label element, as Apple's payment page is).
+   */
+  function nearbyLabel(el: HTMLElement): string {
+    const own = (el as HTMLInputElement).labels?.[0]?.textContent ?? '';
+    if (own.trim()) return own;
+    const by = el.getAttribute('aria-labelledby');
+    if (by) return by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    let n: HTMLElement | null = el;
+    for (let d = 0; n && d < 4; d++, n = n.parentElement) {
+      const before = n.previousElementSibling as HTMLElement | null;
+      // A neighbour that is itself a box (the month list next to the year list): look further out.
+      if (!before || before.matches('input, select, textarea') || before.querySelector('input, select, textarea')) continue;
+      const text = (before.textContent ?? '').trim();
+      if (text) return text.length <= 40 ? text : '';
+    }
+    return '';
+  }
+  const boxHint = (el: HTMLInputElement | HTMLSelectElement) =>
+    fold([el.name, el.id, el.getAttribute('placeholder') ?? '', el.getAttribute('aria-label') ?? '', nearbyLabel(el)].join(' '));
+  /** A list of months (1–12) or of years, whatever its options say. */
+  function dateSelect(el: HTMLSelectElement): 'month' | 'year' | null {
+    const nums = Array.from(el.options, (o) => Number((o.value || o.text).trim())).filter((n) => Number.isInteger(n) && n > 0);
+    if (nums.length >= 12 && nums.every((n) => n <= 12)) return 'month';
+    if (nums.length >= 4 && nums.every((n) => (n >= 2000 && n <= 2100) || (n >= 20 && n <= 99))) return 'year';
+    return null;
+  }
 
   function cardPart(el: Element): CardPart | null {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return null;
@@ -141,9 +168,14 @@ declare const __KAIPASS_TEST__: boolean;
     if (auto) return auto;
     const h = boxHint(el);
     if (/card.?num|cardnumber|ccnum|cc.?number|so.?the/.test(h)) return 'number';
-    if (/cvv|cvc|csc|security.?code|card.?code/.test(h)) return 'csc';
-    if (/exp.{0,6}month|card.?month/.test(h)) return 'month';
-    if (/exp.{0,6}year|card.?year/.test(h)) return 'year';
+    if (/cvv|cvc|csc|security.?code|card.?code|verification.?(code|number|value)|ma.?bao.?mat/.test(h)) return 'csc';
+    // "Expiration Date" over two lists: which is the month and which the year shows in their options.
+    if (el instanceof HTMLSelectElement && /exp|valid|het.?han|month|year|thang|nam/.test(h)) {
+      const which = dateSelect(el);
+      if (which) return which;
+    }
+    if (/exp.{0,10}month|card.?month/.test(h)) return 'month';
+    if (/exp.{0,10}year|card.?year/.test(h)) return 'year';
     if (/expir|exp.?date|mm.?\/?.?yy|het.?han/.test(h)) return 'exp';
     if (/card.?holder|name.?on.?card|cc.?name|chu.?the/.test(h)) return 'name';
     return null;
@@ -874,8 +906,12 @@ declare const __KAIPASS_TEST__: boolean;
     logo.innerHTML = LOGO;
     const title = el('span', 'grow');
     const sso = reply.provider ? PROVIDERS[reply.provider].label : '';
+    const isCard = !!reply.card;
+    const heading = isCard
+      ? reply.prompt === 'update' ? 'Cập nhật hạn thẻ trong KaiPass?' : 'Lưu thẻ vào KaiPass?'
+      : sso ? `Ghi nhớ: trang này đăng nhập bằng ${sso}?` : reply.prompt === 'update' ? 'Cập nhật mật khẩu trong KaiPass?' : 'Lưu đăng nhập vào KaiPass?';
     title.append(
-      el('div', '', sso ? `Ghi nhớ: trang này đăng nhập bằng ${sso}?` : reply.prompt === 'update' ? 'Cập nhật mật khẩu trong KaiPass?' : 'Lưu đăng nhập vào KaiPass?'),
+      el('div', '', heading),
       el('div', 'sub', reply.host ?? ''),
     );
     const close = el('button', 'x', '×');
@@ -887,10 +923,10 @@ declare const __KAIPASS_TEST__: boolean;
     const name = el('input', 'who-name');
     name.type = 'text';
     name.value = reply.username ?? '';
-    name.placeholder = sso ? 'Email của tài khoản (không bắt buộc)' : 'Tên đăng nhập hoặc email';
+    name.placeholder = isCard ? 'Tên thẻ' : sso ? 'Email của tài khoản (không bắt buộc)' : 'Tên đăng nhập hoặc email';
     name.autocomplete = 'off';
     name.spellcheck = false;
-    name.setAttribute('aria-label', sso ? `Tài khoản ${sso}` : 'Tên đăng nhập');
+    name.setAttribute('aria-label', isCard ? 'Tên thẻ' : sso ? `Tài khoản ${sso}` : 'Tên đăng nhập');
     // Keystrokes stay with KaiPass: the page's own shortcuts must not react to them.
     for (const type of ['keydown', 'keyup', 'keypress', 'input', 'paste']) name.addEventListener(type, (e) => e.stopPropagation());
     name.addEventListener('keydown', (e) => {
@@ -900,7 +936,8 @@ declare const __KAIPASS_TEST__: boolean;
       }
     });
     // A "Sign in with Google" login has no password to show.
-    if (sso) who.append(el('div', 'who-label', `Tài khoản ${sso}`), name);
+    if (isCard) who.append(el('div', 'who-label', 'Tên thẻ'), name, el('div', 'user', reply.card!));
+    else if (sso) who.append(el('div', 'who-label', `Tài khoản ${sso}`), name);
     else who.append(el('div', 'who-label', 'Tên đăng nhập'), name, el('div', 'user', '••••••••••'));
     const buttons = el('div', 'buttons');
     const save = el('button', 'action', reply.prompt === 'update' ? 'Cập nhật' : 'Lưu');
@@ -919,7 +956,7 @@ declare const __KAIPASS_TEST__: boolean;
     mount();
     saveCard.style.display = 'block';
     // Nothing was found to call the account: ask for it straight away.
-    if (!name.value && !sso) name.focus({ preventScroll: true });
+    if (!name.value && !sso && !isCard) name.focus({ preventScroll: true });
   }
 
   const usernameNear = (pw: HTMLInputElement | null, scope: ParentNode): string => {
@@ -942,10 +979,46 @@ declare const __KAIPASS_TEST__: boolean;
     return all[0];
   }
 
+  /** A card typed into the form being sent: offered for saving like a login. */
+  let lastCard = '';
+  function captureCard(scope: ParentNode) {
+    const read = (where: ParentNode) => {
+      const card: { number?: string; name?: string; exp?: string; csc?: string } = {};
+      let month = '';
+      let year = '';
+      for (const b of Array.from(where.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
+        if (b.disabled || !visible(b)) continue;
+        const part = cardPart(b);
+        if (!part) continue;
+        const value = (b instanceof HTMLSelectElement ? b.selectedOptions[0]?.value || b.selectedOptions[0]?.text || '' : b.value).trim();
+        if (!value) continue;
+        if (part === 'number') card.number ??= digitsOf(value);
+        else if (part === 'name') card.name ??= value;
+        else if (part === 'csc') card.csc ??= value;
+        else if (part === 'month') month ||= value.match(/\d+/)?.[0] ?? '';
+        else if (part === 'year') year ||= value.match(/\d+/)?.[0] ?? '';
+        else card.exp ??= value;
+      }
+      if (!card.exp && month && year) card.exp = `${month}/${year}`;
+      card.exp = normalExpiry(card.exp) || undefined;
+      return card;
+    };
+    let card = read(scope);
+    if (!card.number && scope !== document) card = read(document);
+    if (!card.number || !luhnOk(card.number)) return;
+    const key = `${card.number}|${card.exp ?? ''}`;
+    if (key === lastCard) return;
+    lastCard = key;
+    void ask<SavePromptReply>({ type: 'capturedCard', card: card as { number: string } }).then((reply) => {
+      if (reply?.prompt) setTimeout(() => document.visibilityState === 'visible' && showSaveCard(reply), 900);
+    });
+  }
+
   let lastCapture = '';
   function capture(from: EventTarget | null) {
     const node = from instanceof Element ? from : null;
     const scope: ParentNode = (node?.closest('form') as HTMLFormElement | null) ?? document;
+    captureCard(scope);
     const pw = choosePassword(scope) ?? (scope === document ? null : choosePassword(document));
     const username = usernameNear(pw, pw?.form ?? scope);
     if (!pw) {
@@ -975,7 +1048,7 @@ declare const __KAIPASS_TEST__: boolean;
       const submits =
         (button instanceof HTMLButtonElement && button.type === 'submit' && !!button.form) ||
         (button instanceof HTMLInputElement && button.type === 'submit') ||
-        /log ?in|sign ?in|sign ?up|register|continue|next|submit|create|save|đăng nhập|đăng ký|tiếp|lưu|xác nhận/i.test(label);
+        /log ?in|sign ?in|sign ?up|register|continue|next|submit|create|save|done|update|pay|place order|checkout|đăng nhập|đăng ký|tiếp|lưu|xác nhận|thanh toán|đặt hàng|cập nhật|xong/i.test(label);
       if (submits) capture(button);
     },
     true,
@@ -1332,6 +1405,13 @@ declare const __KAIPASS_TEST__: boolean;
     if (msg?.type === 'unlocked') void onUnlocked();
     if (msg?.type === 'manualFill') manualFill();
     if (msg?.type === 'ssoWait' && isTop) waitForSso();
+    if (msg?.type === 'saveWait' && isTop) {
+      // A card typed into a payment provider's frame on this page.
+      setTimeout(() => {
+        if (document.visibilityState !== 'visible') return;
+        void ask<SavePromptReply>({ type: 'pendingSave' }).then((reply) => reply?.prompt && showSaveCard(reply));
+      }, 900);
+    }
     if (msg?.type === 'ssoShow' && isTop && msg.id) {
       // "Điền" in the toolbar popup on a "Sign in with Google" login: point at the button (the
       // page has no click of the user's to press it with).

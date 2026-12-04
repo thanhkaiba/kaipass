@@ -86,6 +86,15 @@ const PAGES = {
   '/checkout': `<h1>Thanh toán</h1><form><input name="ccname" autocomplete="cc-name"><input name="ccnum" autocomplete="cc-number"><input name="ccexp" autocomplete="cc-exp" placeholder="MM/YY"><input name="cvc" autocomplete="cc-csc"></form>`,
   '/checkout2': `<form><input name="cardnumber" placeholder="Card number"><select name="exp-month">${Array.from({ length: 12 }, (_, i) => `<option>${String(i + 1).padStart(2, '0')}</option>`).join('')}</select><select name="exp-year">${[2027, 2028, 2029, 2030].map((y) => `<option>${y}</option>`).join('')}</select><input name="cvv" placeholder="CVV"></form>`,
   '/shipping': `<h1>Giao hàng</h1><form><input name="fullname" autocomplete="name"><textarea name="address" autocomplete="street-address"></textarea><input name="phone" autocomplete="tel"></form>`,
+  // Laid out like Apple's payment page: the words beside each box, no <label>, no autocomplete.
+  '/pay': `<h1>Payment Method</h1><style>.r{display:flex;gap:12px;margin:6px 0}.r>div:first-child{width:160px}</style>
+    <div class="r"><div>Card Number</div><div><input name="f1"></div></div>
+    <div class="r"><div>Expiration Date</div><div><select name="s1"><option value="">MM</option>${Array.from({ length: 12 }, (_, i) => `<option>${String(i + 1).padStart(2, '0')}</option>`).join('')}</select><select name="s2"><option value="">YYYY</option>${Array.from({ length: 10 }, (_, i) => `<option>${2026 + i}</option>`).join('')}</select></div></div>
+    <div class="r"><div>Security Code</div><div><input name="f2"></div></div>
+    <h2>Billing Information</h2>
+    <div class="r"><div>Address Line 1:</div><div><input name="a1"></div></div>
+    <div class="r"><div>Phone:</div><div><input name="ph"></div></div>
+    <button type="button" id="go">Continue</button><script>document.getElementById('go').addEventListener('click', () => { location.href = '/welcome'; });</script>`,
   '/odd': `<p>Mã nhân viên</p><input name="field1"><p>Ghi chú</p><input name="field2">`,
   '/low': `<form style="margin-top:420px"><input name="email" type="email" autocomplete="username"><input name="pass" type="password"></form>`,
   // "Sign in with Google / Zalo": sso.test and id.zalo.me are this server (see --host-resolver-rules).
@@ -808,6 +817,52 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ui.locator('.panel .row').first().click();
     await site.waitForFunction(() => document.querySelector('[name=address]').value !== '');
     check('điền họ tên và địa chỉ', (await site.locator('[name=fullname]').inputValue()) === 'Nguyễn Văn A' && (await site.locator('[name=address]').inputValue()) === '1 Lê Lợi, Q1, TP.HCM');
+
+    // ---- a card typed into a payment form: offered for saving ----
+    const forms = () => ext.evaluate(async () => (await chrome.storage.session.get('kaipass.forms'))['kaipass.forms'] ?? []);
+    const pay = async (year) => {
+      await site.goto(`http://localhost:${PORT}/pay`);
+      await site.locator('[name=f1]').fill('4000 0566 5566 5556');
+      await site.locator('[name=s1]').selectOption('07');
+      await site.locator('[name=s2]').selectOption(year);
+      await site.locator('[name=f2]').fill('737');
+      await site.locator('[name=a1]').fill('Tan Dan');
+      await site.locator('[name=ph]').fill('0379003648');
+      await site.keyboard.press('Escape');
+      await site.locator('#go').click();
+      await site.waitForURL(/\/welcome$/);
+    };
+    await pay('2032');
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    const cardText = (await saveCard.textContent()) ?? '';
+    const cardName = saveCard.getByRole('textbox', { name: 'Tên thẻ' });
+    check(
+      'nhập thẻ vào trang thanh toán (kiểu trang Apple): hỏi lưu thẻ, chỉ hiện 4 số cuối',
+      cardText.includes('Lưu thẻ') && cardText.includes('•••• 5556 · 07/32') && !cardText.includes('4000') && (await cardName.inputValue()) === 'Visa •••• 5556',
+      `${cardText} / ${await cardName.inputValue()}`,
+    );
+    if (shots) await site.screenshot({ path: join(shots, 'card-save.png') });
+    await cardName.fill('Visa cá nhân');
+    await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
+    for (let i = 0; i < 100 && !(await forms()).some((e) => e.values.number === '4000056655665556'); i++) await site.waitForTimeout(100);
+    const savedCard = (await forms()).filter((e) => e.values.number === '4000056655665556');
+    check('lưu thẻ: đủ số thẻ, hạn, CVV, đúng tên đã gõ', savedCard.length === 1 && savedCard[0].title === 'Visa cá nhân' && savedCard[0].values.exp === '07/32' && savedCard[0].values.csc === '737', JSON.stringify(savedCard));
+    await pay('2032');
+    await site.waitForTimeout(2000);
+    check('nhập lại thẻ đã lưu: không hỏi', !(await saveCard.isVisible()));
+    await pay('2033');
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('thẻ gia hạn (hạn mới): hỏi cập nhật', ((await saveCard.textContent()) ?? '').includes('Cập nhật hạn thẻ'));
+    await saveCard.getByRole('button', { name: 'Cập nhật' }).click();
+    for (let i = 0; i < 100 && !(await forms()).some((e) => e.values.exp === '07/33'); i++) await site.waitForTimeout(100);
+    const renewed = (await forms()).filter((e) => e.values.number === '4000056655665556');
+    check('cập nhật hạn, không tạo thẻ trùng', renewed.length === 1 && renewed[0].values.exp === '07/33' && renewed[0].title === 'Visa cá nhân', JSON.stringify(renewed));
+    await site.goto(`http://localhost:${PORT}/pay`);
+    await site.locator('[name=f1]').click();
+    await ui.locator('.panel .row', { hasText: 'Visa cá nhân' }).click();
+    await site.waitForFunction(() => document.querySelector('[name=f1]').value !== '');
+    const payFilled = await site.evaluate(() => ['f1', 's1', 's2', 'f2'].map((n) => document.querySelector(`[name=${n}]`).value));
+    check('trang thanh toán chỉ có chữ bên cạnh ô: điền đủ số thẻ, tháng, năm, CVV', JSON.stringify(payFilled) === JSON.stringify(['4000056655665556', '07', '2033', '737']), JSON.stringify(payFilled));
 
     // A site-only email address on sign-up pages.
     await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.alias': 'theo@gmail.com' }));

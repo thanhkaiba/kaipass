@@ -9,7 +9,8 @@ import type { Provider } from '../lib/sso';
 import { cleanupExpiredShares } from '../lib/share';
 import { keepPasskey, type PasskeyToKeep } from '../lib/passkeyKeep';
 import { writeFillIndex } from './browser';
-import { BUMP_KEY } from './match';
+import { BUMP_KEY, type CardToSave } from './match';
+import { groupDigits } from '../lib/forms';
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -83,6 +84,53 @@ export async function saveLogin(password: string, login: LoginToSave): Promise<v
           ...(login.provider ? { signInWith: login.provider } : {}),
         };
     session.vault.upsert(draft);
+    await session.commit();
+    await session.sync();
+    return true;
+  });
+}
+
+const EXPIRY_FIELD = /hết hạn|het han|expir/i;
+const CSC_FIELD = /cvv|cvc|csc|mã bảo mật/i;
+const HOLDER_FIELD = /chủ thẻ|chu the|holder|name on card/i;
+
+/** Keeps a card typed into a payment form: a new "Thẻ" item, or the new expiry on the one saved. */
+export async function saveCard(password: string, c: { id?: string; title: string; card: CardToSave }): Promise<void> {
+  await withSession(password, async (session) => {
+    const existing = c.id ? session.vault.item(c.id) : undefined;
+    if (existing) {
+      const fields = existing.fields.map((f) => ({ ...f }));
+      const set = (re: RegExp, name: string, value: string | undefined, secret: boolean) => {
+        if (!value) return;
+        const f = fields.find((x) => re.test(x.name));
+        if (f) f.value = value;
+        else fields.push({ name, value, secret });
+      };
+      set(EXPIRY_FIELD, 'Hết hạn', c.card.exp, false);
+      set(CSC_FIELD, 'CVV', c.card.csc, true);
+      if (!fields.some((f) => HOLDER_FIELD.test(f.name) && f.value)) set(HOLDER_FIELD, 'Chủ thẻ', c.card.name, false);
+      session.vault.upsert({ ...existing, fields });
+    } else {
+      session.vault.upsert({
+        type: 'card',
+        title: c.title,
+        username: '',
+        password: '',
+        url: '',
+        notes: '',
+        otp: '',
+        fields: [
+          { name: 'Chủ thẻ', value: c.card.name ?? '', secret: false },
+          { name: 'Số thẻ', value: groupDigits(c.card.number), secret: true },
+          { name: 'Hết hạn', value: c.card.exp ?? '', secret: false },
+          { name: 'CVV', value: c.card.csc ?? '', secret: true },
+          { name: 'PIN', value: '', secret: true },
+        ],
+        tags: [],
+        favorite: false,
+        folderId: '',
+      });
+    }
     await session.commit();
     await session.sync();
     return true;

@@ -14,6 +14,7 @@ import { buildKit, extractKey } from './recoveryKit';
 import { b64url as pk64, createPasskey, rpIdAllowed, signWithPasskey, unb64url } from './passkey';
 import { Vault, WrongPasswordError, type ItemDraft } from './vault';
 import { parseProvider, providerOfButton, providerOfHost } from './sso';
+import { cardTitle, groupDigits, luhnOk, normalExpiry } from './forms';
 
 const draft = (over: Partial<Parameters<Vault['upsert']>[0]> = {}) => ({
   type: 'login' as const,
@@ -840,5 +841,26 @@ describe('sign in with Google / Facebook…', () => {
     expect(providerOfButton('Xem trên YouTube')).toBeUndefined();
     expect(providerOfButton('Next')).toBeUndefined();
     expect(providerOfButton('Box')).toBeUndefined();
+  });
+});
+
+describe('cards typed into pages', () => {
+  it('tells card numbers from other long numbers', () => {
+    expect(luhnOk('4000056655665556')).toBe(true);
+    expect(luhnOk('5555555555554444')).toBe(true);
+    expect(luhnOk('4000056655665557')).toBe(false);
+    expect(luhnOk('0379003648')).toBe(false);
+    expect(cardTitle('4000056655665556')).toBe('Visa •••• 5556');
+    expect(cardTitle('5555555555554444')).toBe('Mastercard •••• 4444');
+    expect(cardTitle('9704000000000018')).toBe('Napas •••• 0018');
+    expect(groupDigits('4000056655665556')).toBe('4000 0566 5566 5556');
+  });
+
+  it('reads expiry dates however they were typed', () => {
+    expect(normalExpiry('07/2032')).toBe('07/32');
+    expect(normalExpiry('7/32')).toBe('07/32');
+    expect(normalExpiry('07 - 2032')).toBe('07/32');
+    expect(normalExpiry('13/32')).toBe('');
+    expect(normalExpiry(undefined)).toBe('');
   });
 });

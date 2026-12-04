@@ -216,7 +216,17 @@ export type Request =
    */
   | { type: 'sso'; provider: Provider; account?: string }
   /** The user picked a "Sign in with …" login: counts as using it. */
-  | { type: 'ssoUsed'; id: string };
+  | { type: 'ssoUsed'; id: string }
+  /** A card typed into a payment form that was sent. */
+  | { type: 'capturedCard'; card: CardToSave };
+
+/** A card as typed into a page: digits only, expiry as MM/YY. */
+export interface CardToSave {
+  number: string;
+  name?: string;
+  exp?: string;
+  csc?: string;
+}
 
 export interface PendingSave {
   host: string;
@@ -228,6 +238,8 @@ export interface PendingSave {
   id?: string;
   /** The site was signed into with this provider: saved without a password. */
   provider?: Provider;
+  /** A card to save instead of a login (`username` is then the card's title). */
+  card?: CardToSave;
   at: number;
 }
 
@@ -236,6 +248,8 @@ export interface SavePromptReply {
   username?: string;
   host?: string;
   provider?: Provider;
+  /** Asking about a card: "•••• 1234 · 07/32" (`username` is the card's title). */
+  card?: string;
 }
 
 /** A passkey as the page's card lists it: no key material. */

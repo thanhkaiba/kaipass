@@ -63,3 +63,40 @@ export function splitExpiry(exp: string): { month: string; year: string } | unde
   const year = m[2].length === 2 ? `20${m[2]}` : m[2];
   return Number(month) >= 1 && Number(month) <= 12 ? { month, year } : undefined;
 }
+
+/** The Luhn check every real card number passes: keeps order numbers and phone numbers out. */
+export function luhnOk(digits: string): boolean {
+  if (!/^\d{12,19}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+export function cardBrand(digits: string): string {
+  if (/^4/.test(digits)) return 'Visa';
+  if (/^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))/.test(digits)) return 'Mastercard';
+  if (/^3[47]/.test(digits)) return 'Amex';
+  if (/^35(2[89]|[3-8]\d)/.test(digits)) return 'JCB';
+  if (/^9704/.test(digits)) return 'Napas';
+  if (/^62/.test(digits)) return 'UnionPay';
+  return 'Thẻ';
+}
+
+/** "Visa •••• 1234": what a card saved from a page is called until the user names it. */
+export const cardTitle = (digits: string) => `${cardBrand(digits)} •••• ${digits.slice(-4)}`;
+
+/** "4111 1111 1111 1111": card numbers are kept in groups of four, as printed. */
+export const groupDigits = (digits: string) => digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+
+/** An expiry as MM/YY, or '' when it cannot be read. */
+export function normalExpiry(exp: string | undefined): string {
+  const e = exp ? splitExpiry(exp) : undefined;
+  return e ? `${e.month}/${e.year.slice(2)}` : '';
+}

@@ -146,6 +146,11 @@ Dùng cho Chrome, Edge, Brave trên Mac, Windows, Linux.
   gợi ý các mục *Thẻ* (có trường "Số thẻ") và *Giấy tờ* (có trường "Địa chỉ") đã lưu: điền chủ thẻ,
   số thẻ, hạn (kể cả dạng hai ô chọn tháng / năm), CVV; hoặc họ tên, địa chỉ, điện thoại, email.
   Danh sách chỉ hiện 4 số cuối. Chỉ điền vào trang HTTPS.
+- **Hỏi lưu thẻ:** nhập một thẻ mới vào trang thanh toán rồi bấm Tiếp tục / Thanh toán / Lưu…,
+  KaiPass hỏi **Lưu thẻ vào KaiPass?** (đặt tên được, chỉ hiện 4 số cuối) và tạo mục *Thẻ* có số
+  thẻ, chủ thẻ, hạn, CVV. Thẻ đã lưu mà nhập với hạn mới thì hỏi **Cập nhật hạn thẻ**. Nhận ra cả form
+  không đặt tên ô theo chuẩn (chữ "Card Number", "Expiration Date" ghi bên cạnh ô, hạn là hai ô chọn
+  tháng / năm). Số phải qua kiểm tra Luhn, nên số điện thoại hay mã đơn hàng không bị hỏi nhầm.
 - **Email riêng cho từng trang** (Cài đặt → Gợi ý trên web, mặc định tắt): ở ô email của trang đăng
   ký, KaiPass đề nghị địa chỉ dạng `ten+shopee@gmail.com`. Thư vẫn về hộp thư của bạn (Gmail,
   Outlook, iCloud, Proton, Fastmail đều nhận dấu +); bị spam hay rò rỉ là biết ngay trang nào làm lộ.
