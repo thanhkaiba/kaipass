@@ -175,9 +175,17 @@ export interface FormValues {
   exp?: string;
   csc?: string;
   street?: string;
+  street2?: string;
+  city?: string;
+  region?: string;
+  postal?: string;
+  country?: string;
   tel?: string;
   email?: string;
 }
+
+/** An address typed into a page: billing or shipping. */
+export type AddressToSave = Pick<FormValues, 'name' | 'street' | 'street2' | 'city' | 'region' | 'postal' | 'country' | 'tel' | 'email'>;
 
 export interface FormEntry extends FormChoice {
   values: FormValues;
@@ -209,7 +217,7 @@ export type Request =
   | { type: 'captured'; username: string; password: string }
   | { type: 'pendingSave' }
   /** `username`: as the user left it in the card (they may type or correct it there). */
-  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never'; username?: string }
+  | { type: 'saveAnswer'; action: 'save' | 'dismiss' | 'never'; username?: string; withAddress?: boolean }
   /**
    * A real click on a "Sign in with Google / Facebook…" button, or inside the provider's own sign-in
    * page or frame. `account`: the account picked there, when the click was on one (Google's chooser).
@@ -217,8 +225,13 @@ export type Request =
   | { type: 'sso'; provider: Provider; account?: string }
   /** The user picked a "Sign in with …" login: counts as using it. */
   | { type: 'ssoUsed'; id: string }
-  /** A card typed into a payment form that was sent. */
-  | { type: 'capturedCard'; card: CardToSave };
+  /**
+   * A payment or address form that was sent: the card (possibly in part, its other boxes being in
+   * a payment provider's frames) and the billing or shipping address typed into it.
+   */
+  | { type: 'capturedForm'; card?: Partial<CardToSave>; address?: AddressToSave }
+  /** A card box in a payment provider's frame (Stripe and the like), when the user leaves it. */
+  | { type: 'cardPart'; part: 'number' | 'name' | 'exp' | 'month' | 'year' | 'csc'; value: string };
 
 /** A card as typed into a page: digits only, expiry as MM/YY. */
 export interface CardToSave {
@@ -240,6 +253,8 @@ export interface PendingSave {
   provider?: Provider;
   /** A card to save instead of a login (`username` is then the card's title). */
   card?: CardToSave;
+  /** An address to save, with the card or on its own (then `username` is its title). */
+  address?: AddressToSave;
   at: number;
 }
 
@@ -250,6 +265,8 @@ export interface SavePromptReply {
   provider?: Provider;
   /** Asking about a card: "•••• 1234 · 07/32" (`username` is the card's title). */
   card?: string;
+  /** Asking about an address too (or only): one line of it. */
+  address?: string;
 }
 
 /** A passkey as the page's card lists it: no key material. */

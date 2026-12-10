@@ -3,7 +3,7 @@
  * named fields ("Số thẻ", "Hết hạn"…, or the English names other apps use); identity items give
  * the name, address, phone and email.
  */
-import type { FormEntry, FormValues } from '../ext/match';
+import type { AddressToSave, FormEntry, FormValues } from '../ext/match';
 import type { Item, Vault } from './vault';
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase();
@@ -16,11 +16,43 @@ const CARD: [keyof FormValues, RegExp][] = [
 ];
 
 const ADDRESS: [keyof FormValues, RegExp][] = [
-  ['name', /ho ten|ho va ten|full ?name|^name$|^ten$/],
-  ['street', /dia chi|address|street/],
-  ['tel', /dien thoai|so dt|sdt|phone|mobile|^tel/],
   ['email', /e-?mail/],
+  ['name', /ho ten|ho va ten|full ?name|^name$|^ten$|nguoi nhan/],
+  ['street2', /dia chi 2|address ?(line ?)?2|street ?2/],
+  ['street', /dia chi|address|street/],
+  ['city', /thanh pho|quan.?huyen|city|town/],
+  ['region', /^tinh\b|state|province|region/],
+  ['postal', /buu chinh|postal|zip|post ?code/],
+  ['country', /quoc gia|country/],
+  ['tel', /dien thoai|so dt|sdt|phone|mobile|^tel/],
 ];
+
+/** The vault fields an address saved from a page is kept in (matched by the rules above). */
+export const ADDRESS_FIELDS: [keyof AddressToSave, string][] = [
+  ['name', 'Họ tên'],
+  ['street', 'Địa chỉ'],
+  ['street2', 'Địa chỉ 2'],
+  ['city', 'Thành phố'],
+  ['region', 'Tỉnh / Bang'],
+  ['postal', 'Mã bưu chính'],
+  ['country', 'Quốc gia'],
+  ['tel', 'Điện thoại'],
+  ['email', 'Email'],
+];
+
+/** "Tan Dan, Khoai Chau": a short name for an address. */
+export const addressTitle = (a: AddressToSave) => [a.street, a.city].filter(Boolean).join(', ').slice(0, 60) || 'Địa chỉ';
+/** The whole address on one line. */
+export const addressLine = (a: AddressToSave) => [a.name, a.street, a.street2, a.city, a.region, a.postal, a.country].filter(Boolean).join(', ');
+
+const squash = (s: string | undefined) => fold(s ?? '').replace(/[^a-z0-9]/g, '');
+/** Whether an address typed into a page is one already kept (saved as one line, or in parts). */
+export function sameAddress(saved: FormValues, typed: AddressToSave): boolean {
+  const a = squash(saved.street);
+  const b = squash(typed.street);
+  if (!a || !b || !(a === b || a.startsWith(b))) return false;
+  return !saved.city || !typed.city || squash(saved.city) === squash(typed.city) || a.includes(squash(typed.city));
+}
 
 function pick(item: Item, rules: [keyof FormValues, RegExp][]): FormValues {
   const out: FormValues = {};
@@ -46,7 +78,7 @@ export function formEntry(item: Item): FormEntry | undefined {
   if (item.type === 'identity') {
     const values = pick(item, ADDRESS);
     if (!values.street) return undefined;
-    return { id: item.id, kind: 'address', title: item.title || values.name || 'Địa chỉ', sub: [values.name, values.street].filter(Boolean).join(' · '), values };
+    return { id: item.id, kind: 'address', title: item.title || values.name || 'Địa chỉ', sub: [values.name, values.street, values.city].filter(Boolean).join(' · '), values };
   }
   return undefined;
 }

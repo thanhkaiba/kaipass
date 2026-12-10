@@ -151,6 +151,12 @@ Dùng cho Chrome, Edge, Brave trên Mac, Windows, Linux.
   thẻ, chủ thẻ, hạn, CVV. Thẻ đã lưu mà nhập với hạn mới thì hỏi **Cập nhật hạn thẻ**. Nhận ra cả form
   không đặt tên ô theo chuẩn (chữ "Card Number", "Expiration Date" ghi bên cạnh ô, hạn là hai ô chọn
   tháng / năm). Số phải qua kiểm tra Luhn, nên số điện thoại hay mã đơn hàng không bị hỏi nhầm.
+  Ô số thẻ nằm trong khung riêng của bên thanh toán (Stripe và các bên tương tự) cũng được: KaiPass
+  ghép các ô trong khung lại khi bạn bấm thanh toán ở trang.
+- **Hỏi lưu địa chỉ:** địa chỉ thanh toán đi cùng thẻ được lưu luôn (bỏ chọn *Lưu cả địa chỉ* nếu
+  không muốn), thành mục *Giấy tờ* có họ tên, địa chỉ, thành phố, tỉnh, mã bưu chính, quốc gia,
+  điện thoại. Gửi form giao hàng có địa chỉ mới thì KaiPass hỏi **Lưu địa chỉ vào KaiPass?**. Lần
+  sau, bấm vào ô địa chỉ là điền được cả ô chọn quốc gia và tỉnh.
 - **Email riêng cho từng trang** (Cài đặt → Gợi ý trên web, mặc định tắt): ở ô email của trang đăng
   ký, KaiPass đề nghị địa chỉ dạng `ten+shopee@gmail.com`. Thư vẫn về hộp thư của bạn (Gmail,
   Outlook, iCloud, Proton, Fastmail đều nhận dấu +); bị spam hay rò rỉ là biết ngay trang nào làm lộ.

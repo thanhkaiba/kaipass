@@ -11,7 +11,7 @@ import { defaultGen, generatePassword } from '../lib/generator';
 import { digitsOf, luhnOk, normalExpiry, splitExpiry } from '../lib/forms';
 import { fillPage } from './fill';
 import { PROVIDERS, providerOfButton, providerOfHost, type Provider } from '../lib/sso';
-import type { FillReply, FormChoice, FormValues, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
+import type { AddressToSave, CardToSave, FillReply, FormChoice, FormValues, PasskeyChoice, PkListReply, PkReply, Request, SavePromptReply, StateReply, SuggestItem } from './match';
 
 declare const __KAIPASS_TEST__: boolean;
 
@@ -127,9 +127,22 @@ declare const __KAIPASS_TEST__: boolean;
   // ---- payment and address forms ----
 
   type CardPart = 'number' | 'name' | 'exp' | 'month' | 'year' | 'csc';
-  type AddressPart = 'name' | 'street' | 'tel' | 'email';
+  type AddressPart = 'name' | 'street' | 'street2' | 'city' | 'region' | 'postal' | 'country' | 'tel' | 'email';
   const CARD_AUTO: Record<string, CardPart> = { 'cc-number': 'number', 'cc-name': 'name', 'cc-exp': 'exp', 'cc-exp-month': 'month', 'cc-exp-year': 'year', 'cc-csc': 'csc' };
-  const ADDRESS_AUTO: Record<string, AddressPart> = { name: 'name', 'street-address': 'street', 'address-line1': 'street', tel: 'tel', email: 'email' };
+  const ADDRESS_AUTO: Record<string, AddressPart> = {
+    name: 'name',
+    'street-address': 'street',
+    'address-line1': 'street',
+    'address-line2': 'street2',
+    'address-level2': 'city',
+    'address-level1': 'region',
+    'postal-code': 'postal',
+    country: 'country',
+    'country-name': 'country',
+    tel: 'tel',
+    'tel-national': 'tel',
+    email: 'email',
+  };
   /** The last word of autocomplete ("shipping street-address" → street-address). */
   const autoToken = (el: HTMLInputElement | HTMLSelectElement) => (el.getAttribute('autocomplete') ?? '').trim().toLowerCase().split(/\s+/).pop() ?? '';
   /**
@@ -182,11 +195,22 @@ declare const __KAIPASS_TEST__: boolean;
   }
 
   function addressPart(el: Element): AddressPart | null {
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return null;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) return null;
+    if (el instanceof HTMLInputElement && !['text', 'tel', 'email', 'number', 'search', ''].includes(kind(el))) return null;
     const auto = ADDRESS_AUTO[(el.getAttribute('autocomplete') ?? '').trim().toLowerCase().split(/\s+/).pop() ?? ''];
     if (auto) return auto;
-    const h = fold([el.getAttribute('name') ?? '', el.id, el.getAttribute('placeholder') ?? ''].join(' '));
-    if (/street|address|dia.?chi/.test(h) && !/e-?mail|ip/.test(h)) return 'street';
+    // Its name and id, or else the words beside it ("Address Line 1:", "City/Town:").
+    const own = fold([el.getAttribute('name') ?? '', el.id, el.getAttribute('placeholder') ?? ''].join(' '));
+    const h = `${own} ${fold(nearbyLabel(el))}`;
+    if (/e-?mail|ip.?address|web|url/.test(h)) return el instanceof HTMLInputElement && kind(el) === 'email' ? 'email' : null;
+    if (/address.?(line)?.?2|street.?2|dia.?chi.?2|apartment|suite|can.?ho/.test(h)) return 'street2';
+    if (/street|address|dia.?chi/.test(h)) return 'street';
+    if (/postal|zip|post.?code|buu.?chinh/.test(h)) return 'postal';
+    if (/country|quoc.?gia/.test(h)) return 'country';
+    if (/state|province|region|tinh/.test(h)) return 'region';
+    if (/city|town|suburb|locality|thanh.?pho|quan.?huyen/.test(h)) return 'city';
+    if (/phone|mobile|(^|[^a-z])tel|dien.?thoai|sdt/.test(h)) return 'tel';
+    if (/full.?name|ho.?(va.?)?ten|recipient|nguoi.?nhan/.test(h)) return 'name';
     return null;
   }
 
@@ -322,6 +346,8 @@ declare const __KAIPASS_TEST__: boolean;
   .who-label { font-size: 11px; color: #5d667a; margin-bottom: 2px; }
   .who-name { display: block; width: 100%; margin: 0 0 4px; padding: 6px 8px; border: 1px solid #d9dee8; border-radius: 6px;
     background: #fff; color: #1b2030; font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .also { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 12px; color: #5d667a; cursor: pointer; }
+  .also input { margin: 2px 0 0; }
   .who-name:focus { outline: 2px solid #2f6bff; outline-offset: -1px; border-color: transparent; }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 4px 2px; }
   .buttons .action { margin: 0; }
@@ -662,10 +688,18 @@ declare const __KAIPASS_TEST__: boolean;
           : exp ? `${exp.month}/${box.maxLength >= 7 ? exp.year : exp.year.slice(2)}` : v.exp;
         if (value) put(box, value);
       } else {
-        if (box instanceof HTMLSelectElement) continue;
         const part = addressPart(box);
         const value = part ? v[part] : undefined;
-        if (value) put(box as HTMLInputElement, value);
+        if (!value) continue;
+        if (box instanceof HTMLSelectElement) {
+          // Country and province lists: the option whose words are the saved ones.
+          const want = fold(value).replace(/[^a-z0-9]/g, '');
+          const opt = Array.from(box.options).find((o) => fold(o.text).replace(/[^a-z0-9]/g, '') === want || fold(o.value).replace(/[^a-z0-9]/g, '') === want);
+          if (opt) setSelect(box, [opt.value]);
+          continue;
+        }
+        if (box.value) continue;
+        put(box as HTMLInputElement, value);
       }
     }
   }
@@ -907,8 +941,10 @@ declare const __KAIPASS_TEST__: boolean;
     const title = el('span', 'grow');
     const sso = reply.provider ? PROVIDERS[reply.provider].label : '';
     const isCard = !!reply.card;
+    const onlyAddress = !isCard && !!reply.address;
     const heading = isCard
       ? reply.prompt === 'update' ? 'Cập nhật hạn thẻ trong KaiPass?' : 'Lưu thẻ vào KaiPass?'
+      : onlyAddress ? 'Lưu địa chỉ vào KaiPass?'
       : sso ? `Ghi nhớ: trang này đăng nhập bằng ${sso}?` : reply.prompt === 'update' ? 'Cập nhật mật khẩu trong KaiPass?' : 'Lưu đăng nhập vào KaiPass?';
     title.append(
       el('div', '', heading),
@@ -923,10 +959,10 @@ declare const __KAIPASS_TEST__: boolean;
     const name = el('input', 'who-name');
     name.type = 'text';
     name.value = reply.username ?? '';
-    name.placeholder = isCard ? 'Tên thẻ' : sso ? 'Email của tài khoản (không bắt buộc)' : 'Tên đăng nhập hoặc email';
+    name.placeholder = isCard ? 'Tên thẻ' : onlyAddress ? 'Tên địa chỉ' : sso ? 'Email của tài khoản (không bắt buộc)' : 'Tên đăng nhập hoặc email';
     name.autocomplete = 'off';
     name.spellcheck = false;
-    name.setAttribute('aria-label', isCard ? 'Tên thẻ' : sso ? `Tài khoản ${sso}` : 'Tên đăng nhập');
+    name.setAttribute('aria-label', isCard ? 'Tên thẻ' : onlyAddress ? 'Tên địa chỉ' : sso ? `Tài khoản ${sso}` : 'Tên đăng nhập');
     // Keystrokes stay with KaiPass: the page's own shortcuts must not react to them.
     for (const type of ['keydown', 'keyup', 'keypress', 'input', 'paste']) name.addEventListener(type, (e) => e.stopPropagation());
     name.addEventListener('keydown', (e) => {
@@ -936,7 +972,18 @@ declare const __KAIPASS_TEST__: boolean;
       }
     });
     // A "Sign in with Google" login has no password to show.
-    if (isCard) who.append(el('div', 'who-label', 'Tên thẻ'), name, el('div', 'user', reply.card!));
+    // With a card, its billing address is saved too unless unticked.
+    const withAddress = el('input', 'with-address');
+    withAddress.type = 'checkbox';
+    withAddress.checked = true;
+    if (isCard) {
+      who.append(el('div', 'who-label', 'Tên thẻ'), name, el('div', 'user', reply.card!));
+      if (reply.address) {
+        const line = el('label', 'also');
+        line.append(withAddress, el('span', '', `Lưu cả địa chỉ: ${reply.address}`));
+        who.append(line);
+      }
+    } else if (onlyAddress) who.append(el('div', 'who-label', 'Tên địa chỉ'), name, el('div', 'user', reply.address!));
     else if (sso) who.append(el('div', 'who-label', `Tài khoản ${sso}`), name);
     else who.append(el('div', 'who-label', 'Tên đăng nhập'), name, el('div', 'user', '••••••••••'));
     const buttons = el('div', 'buttons');
@@ -947,7 +994,7 @@ declare const __KAIPASS_TEST__: boolean;
     saveCard.append(head, who, buttons);
     const answer = (action: 'save' | 'dismiss' | 'never') => {
       saveCard.style.display = 'none';
-      void ask({ type: 'saveAnswer', action, ...(action === 'save' ? { username: name.value.trim() } : {}) });
+      void ask({ type: 'saveAnswer', action, ...(action === 'save' ? { username: name.value.trim(), ...(isCard && reply.address ? { withAddress: withAddress.checked } : {}) } : {}) });
     };
     onTrusted(save, () => answer('save'));
     onTrusted(later, () => answer('dismiss'));
@@ -956,7 +1003,7 @@ declare const __KAIPASS_TEST__: boolean;
     mount();
     saveCard.style.display = 'block';
     // Nothing was found to call the account: ask for it straight away.
-    if (!name.value && !sso && !isCard) name.focus({ preventScroll: true });
+    if (!name.value && !sso && !isCard && !onlyAddress) name.focus({ preventScroll: true });
   }
 
   const usernameNear = (pw: HTMLInputElement | null, scope: ParentNode): string => {
@@ -979,46 +1026,73 @@ declare const __KAIPASS_TEST__: boolean;
     return all[0];
   }
 
-  /** A card typed into the form being sent: offered for saving like a login. */
-  let lastCard = '';
-  function captureCard(scope: ParentNode) {
+  /** A card or an address typed into the form being sent: offered for saving like a login. */
+  let lastForm = '';
+  const boxValue = (b: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) =>
+    (b instanceof HTMLSelectElement ? (b.value ? b.selectedOptions[0]?.text || b.value : '') : b.value).replace(/\s+/g, ' ').trim();
+  function captureForm(scope: ParentNode) {
     const read = (where: ParentNode) => {
-      const card: { number?: string; name?: string; exp?: string; csc?: string } = {};
+      const card: Partial<CardToSave> = {};
+      const address: AddressToSave = {};
       let month = '';
       let year = '';
-      for (const b of Array.from(where.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select'))) {
-        if (b.disabled || !visible(b)) continue;
-        const part = cardPart(b);
-        if (!part) continue;
-        const value = (b instanceof HTMLSelectElement ? b.selectedOptions[0]?.value || b.selectedOptions[0]?.text || '' : b.value).trim();
+      for (const b of Array.from(where.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea'))) {
+        if (b.disabled || !visible(b) || (b instanceof HTMLInputElement && kind(b) === 'password' && !cardPart(b))) continue;
+        const value = boxValue(b);
         if (!value) continue;
-        if (part === 'number') card.number ??= digitsOf(value);
-        else if (part === 'name') card.name ??= value;
-        else if (part === 'csc') card.csc ??= value;
-        else if (part === 'month') month ||= value.match(/\d+/)?.[0] ?? '';
-        else if (part === 'year') year ||= value.match(/\d+/)?.[0] ?? '';
-        else card.exp ??= value;
+        const part = b instanceof HTMLTextAreaElement ? null : cardPart(b);
+        if (part) {
+          const raw = b instanceof HTMLSelectElement ? b.value || value : value;
+          if (part === 'number') card.number ??= digitsOf(raw);
+          else if (part === 'name') card.name ??= raw;
+          else if (part === 'csc') card.csc ??= raw;
+          else if (part === 'month') month ||= raw.match(/\d+/)?.[0] ?? '';
+          else if (part === 'year') year ||= raw.match(/\d+/)?.[0] ?? '';
+          else card.exp ??= raw;
+          continue;
+        }
+        const a = addressPart(b);
+        if (a && roleOf(b) !== 'username') address[a] ??= value;
       }
       if (!card.exp && month && year) card.exp = `${month}/${year}`;
       card.exp = normalExpiry(card.exp) || undefined;
-      return card;
+      if (card.number && !luhnOk(card.number)) delete card.number;
+      return { card, address };
     };
-    let card = read(scope);
-    if (!card.number && scope !== document) card = read(document);
-    if (!card.number || !luhnOk(card.number)) return;
-    const key = `${card.number}|${card.exp ?? ''}`;
-    if (key === lastCard) return;
-    lastCard = key;
-    void ask<SavePromptReply>({ type: 'capturedCard', card: card as { number: string } }).then((reply) => {
+    let found = read(scope);
+    if (!found.card.number && !found.address.street && scope !== document) found = read(document);
+    const { card, address } = found;
+    // The card's boxes may be in a payment provider's frames, which told the background already.
+    const framed = !card.number && !!document.querySelector('iframe');
+    if (!card.number && !address.street && !framed) return;
+    const key = JSON.stringify([card, address]);
+    if (key === lastForm) return;
+    lastForm = key;
+    void ask<SavePromptReply>({ type: 'capturedForm', card, ...(address.street ? { address } : {}) }).then((reply) => {
       if (reply?.prompt) setTimeout(() => document.visibilityState === 'visible' && showSaveCard(reply), 900);
     });
+  }
+
+  // In a payment provider's frame (Stripe and the like): each card box is told to the background
+  // as the user leaves it, since the page's own form is sent from outside the frame.
+  if (!isTop) {
+    const report = (e: Event) => {
+      const b = e.composedPath()[0];
+      if (!e.isTrusted || !(b instanceof HTMLInputElement || b instanceof HTMLSelectElement)) return;
+      const part = cardPart(b);
+      const value = (b.value ?? '').trim();
+      if (!part || !value || (part === 'number' && !luhnOk(digitsOf(value)))) return;
+      void ask({ type: 'cardPart', part, value });
+    };
+    document.addEventListener('change', report, true);
+    document.addEventListener('focusout', report, true);
   }
 
   let lastCapture = '';
   function capture(from: EventTarget | null) {
     const node = from instanceof Element ? from : null;
     const scope: ParentNode = (node?.closest('form') as HTMLFormElement | null) ?? document;
-    captureCard(scope);
+    captureForm(scope);
     const pw = choosePassword(scope) ?? (scope === document ? null : choosePassword(document));
     const username = usernameNear(pw, pw?.form ?? scope);
     if (!pw) {

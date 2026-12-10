@@ -9,8 +9,8 @@ import type { Provider } from '../lib/sso';
 import { cleanupExpiredShares } from '../lib/share';
 import { keepPasskey, type PasskeyToKeep } from '../lib/passkeyKeep';
 import { writeFillIndex } from './browser';
-import { BUMP_KEY, type CardToSave } from './match';
-import { groupDigits } from '../lib/forms';
+import { BUMP_KEY, type AddressToSave, type CardToSave } from './match';
+import { ADDRESS_FIELDS, groupDigits } from '../lib/forms';
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -94,31 +94,29 @@ const EXPIRY_FIELD = /hết hạn|het han|expir/i;
 const CSC_FIELD = /cvv|cvc|csc|mã bảo mật/i;
 const HOLDER_FIELD = /chủ thẻ|chu the|holder|name on card/i;
 
-/** Keeps a card typed into a payment form: a new "Thẻ" item, or the new expiry on the one saved. */
-export async function saveCard(password: string, c: { id?: string; title: string; card: CardToSave }): Promise<void> {
+/**
+ * Keeps what a payment or address form held, in one save: a new "Thẻ" item (or the new expiry on
+ * the one saved), and a new address item.
+ */
+export async function saveForm(password: string, f: { card?: { id?: string; title: string; card: CardToSave }; address?: { title: string; address: AddressToSave } }): Promise<void> {
   await withSession(password, async (session) => {
-    const existing = c.id ? session.vault.item(c.id) : undefined;
-    if (existing) {
-      const fields = existing.fields.map((f) => ({ ...f }));
+    const c = f.card;
+    const existing = c?.id ? session.vault.item(c.id) : undefined;
+    if (c && existing) {
+      const fields = existing.fields.map((x) => ({ ...x }));
       const set = (re: RegExp, name: string, value: string | undefined, secret: boolean) => {
         if (!value) return;
-        const f = fields.find((x) => re.test(x.name));
-        if (f) f.value = value;
+        const field = fields.find((x) => re.test(x.name));
+        if (field) field.value = value;
         else fields.push({ name, value, secret });
       };
       set(EXPIRY_FIELD, 'Hết hạn', c.card.exp, false);
       set(CSC_FIELD, 'CVV', c.card.csc, true);
-      if (!fields.some((f) => HOLDER_FIELD.test(f.name) && f.value)) set(HOLDER_FIELD, 'Chủ thẻ', c.card.name, false);
+      if (!fields.some((x) => HOLDER_FIELD.test(x.name) && x.value)) set(HOLDER_FIELD, 'Chủ thẻ', c.card.name, false);
       session.vault.upsert({ ...existing, fields });
-    } else {
+    } else if (c) {
       session.vault.upsert({
-        type: 'card',
-        title: c.title,
-        username: '',
-        password: '',
-        url: '',
-        notes: '',
-        otp: '',
+        ...blank('card', c.title),
         fields: [
           { name: 'Chủ thẻ', value: c.card.name ?? '', secret: false },
           { name: 'Số thẻ', value: groupDigits(c.card.number), secret: true },
@@ -126,9 +124,13 @@ export async function saveCard(password: string, c: { id?: string; title: string
           { name: 'CVV', value: c.card.csc ?? '', secret: true },
           { name: 'PIN', value: '', secret: true },
         ],
-        tags: [],
-        favorite: false,
-        folderId: '',
+      });
+    }
+    if (f.address) {
+      const a = f.address.address;
+      session.vault.upsert({
+        ...blank('identity', f.address.title),
+        fields: ADDRESS_FIELDS.filter(([k]) => a[k]).map(([k, name]) => ({ name, value: a[k]!, secret: false })),
       });
     }
     await session.commit();
@@ -136,6 +138,20 @@ export async function saveCard(password: string, c: { id?: string; title: string
     return true;
   });
 }
+
+const blank = (type: ItemDraft['type'], title: string): ItemDraft => ({
+  type,
+  title,
+  username: '',
+  password: '',
+  url: '',
+  notes: '',
+  otp: '',
+  fields: [],
+  tags: [],
+  favorite: false,
+  folderId: '',
+});
 
 /** Pulls changes from Drive. Returns false when there was nothing to do or no way to reach Drive. */
 export async function backgroundSync(password: string): Promise<boolean> {

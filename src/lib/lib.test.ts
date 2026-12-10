@@ -14,7 +14,7 @@ import { buildKit, extractKey } from './recoveryKit';
 import { b64url as pk64, createPasskey, rpIdAllowed, signWithPasskey, unb64url } from './passkey';
 import { Vault, WrongPasswordError, type ItemDraft } from './vault';
 import { parseProvider, providerOfButton, providerOfHost } from './sso';
-import { cardTitle, groupDigits, luhnOk, normalExpiry } from './forms';
+import { addressTitle, cardTitle, formEntry, groupDigits, luhnOk, normalExpiry, sameAddress } from './forms';
 
 const draft = (over: Partial<Parameters<Vault['upsert']>[0]> = {}) => ({
   type: 'login' as const,
@@ -862,5 +862,31 @@ describe('cards typed into pages', () => {
     expect(normalExpiry('07 - 2032')).toBe('07/32');
     expect(normalExpiry('13/32')).toBe('');
     expect(normalExpiry(undefined)).toBe('');
+  });
+});
+
+describe('addresses typed into pages', () => {
+  it('recognises an address already kept, in one line or in parts', () => {
+    expect(sameAddress({ street: '1 Lê Lợi, Q1, TP.HCM' }, { street: '1 Le Loi', city: 'Q1' })).toBe(true);
+    expect(sameAddress({ street: 'Tan Dan', city: 'Khoai Chau' }, { street: 'Tân Dân', city: 'Khoái Châu' })).toBe(true);
+    expect(sameAddress({ street: 'Tan Dan', city: 'Khoai Chau' }, { street: 'Tan Dan', city: 'Ha Noi' })).toBe(false);
+    expect(sameAddress({ street: '12 Hang Bai' }, { street: '5 Hang Bai' })).toBe(false);
+    expect(addressTitle({ street: 'Tan Dan', city: 'Khoai Chau' })).toBe('Tan Dan, Khoai Chau');
+  });
+
+  it('reads every part of an address item back for filling', () => {
+    const fields = [
+      ['Họ tên', 'Tran Thi B'],
+      ['Email', 'b@example.com'],
+      ['Địa chỉ', 'Tan Dan'],
+      ['Địa chỉ 2', 'Thon 3'],
+      ['Thành phố', 'Khoai Chau'],
+      ['Tỉnh / Bang', 'Hung Yen'],
+      ['Mã bưu chính', '17000'],
+      ['Quốc gia', 'Viet Nam'],
+      ['Điện thoại', '0379003648'],
+    ].map(([name, value]) => ({ name, value, secret: false }));
+    const e = formEntry({ ...draft({ type: 'identity', title: 'Nhà' }), id: 'x', fields, trashed: false } as never);
+    expect(e?.values).toEqual({ name: 'Tran Thi B', email: 'b@example.com', street: 'Tan Dan', street2: 'Thon 3', city: 'Khoai Chau', region: 'Hung Yen', postal: '17000', country: 'Viet Nam', tel: '0379003648' });
   });
 });

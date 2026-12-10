@@ -92,9 +92,19 @@ const PAGES = {
     <div class="r"><div>Expiration Date</div><div><select name="s1"><option value="">MM</option>${Array.from({ length: 12 }, (_, i) => `<option>${String(i + 1).padStart(2, '0')}</option>`).join('')}</select><select name="s2"><option value="">YYYY</option>${Array.from({ length: 10 }, (_, i) => `<option>${2026 + i}</option>`).join('')}</select></div></div>
     <div class="r"><div>Security Code</div><div><input name="f2"></div></div>
     <h2>Billing Information</h2>
+    <div class="r"><div>Country/Region:</div><div><select name="c1"><option value="US">United States</option><option value="VN">Viet Nam</option></select></div></div>
     <div class="r"><div>Address Line 1:</div><div><input name="a1"></div></div>
+    <div class="r"><div>Address Line 2:</div><div><input name="a2" placeholder="(Optional)"></div></div>
+    <div class="r"><div>City/Town:</div><div><input name="a3"></div></div>
+    <div class="r"><div>State, Province, or Region:</div><div><select name="a4"><option value="">Choose</option><option value="HN">Ha Noi</option><option value="HY">Hung Yen</option></select></div></div>
+    <div class="r"><div>Postal Code:</div><div><input name="a5" placeholder="83179"></div></div>
     <div class="r"><div>Phone:</div><div><input name="ph"></div></div>
     <button type="button" id="go">Continue</button><script>document.getElementById('go').addEventListener('click', () => { location.href = '/welcome'; });</script>`,
+  '/ship2': `<h1>Giao hàng</h1><form onsubmit="event.preventDefault(); location.href='/welcome'"><input name="n" autocomplete="name"><input name="s" autocomplete="address-line1"><input name="c" autocomplete="address-level2"><input name="t" autocomplete="tel"><button type="submit">Tiếp tục</button></form>`,
+  // The card boxes in a payment provider's frame from another origin, as Stripe does it.
+  '/stripe': `<h1>Checkout</h1><iframe src="http://127.0.0.1:${PORT}/card-frame" width="420" height="160"></iframe>
+    <button type="button" id="paybtn">Pay</button><script>document.getElementById('paybtn').addEventListener('click', () => { location.href = '/welcome'; });</script>`,
+  '/card-frame': `<input name="cardnumber" autocomplete="cc-number" placeholder="Card number"><input name="exp-date" autocomplete="cc-exp" placeholder="MM / YY"><input name="cvc" autocomplete="cc-csc" placeholder="CVC">`,
   '/odd': `<p>Mã nhân viên</p><input name="field1"><p>Ghi chú</p><input name="field2">`,
   '/low': `<form style="margin-top:420px"><input name="email" type="email" autocomplete="username"><input name="pass" type="password"></form>`,
   // "Sign in with Google / Zalo": sso.test and id.zalo.me are this server (see --host-resolver-rules).
@@ -826,7 +836,10 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
       await site.locator('[name=s1]').selectOption('07');
       await site.locator('[name=s2]').selectOption(year);
       await site.locator('[name=f2]').fill('737');
+      await site.locator('[name=c1]').selectOption('VN');
       await site.locator('[name=a1]').fill('Tan Dan');
+      await site.locator('[name=a3]').fill('Khoai Chau');
+      await site.locator('[name=a4]').selectOption('HY');
       await site.locator('[name=ph]').fill('0379003648');
       await site.keyboard.press('Escape');
       await site.locator('#go').click();
@@ -841,11 +854,15 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
       cardText.includes('Lưu thẻ') && cardText.includes('•••• 5556 · 07/32') && !cardText.includes('4000') && (await cardName.inputValue()) === 'Visa •••• 5556',
       `${cardText} / ${await cardName.inputValue()}`,
     );
+    check('kèm địa chỉ thanh toán, có ô để bỏ chọn', cardText.includes('Lưu cả địa chỉ: Tan Dan, Khoai Chau, Hung Yen, Viet Nam') && (await saveCard.getByRole('checkbox').isChecked()), cardText);
     if (shots) await site.screenshot({ path: join(shots, 'card-save.png') });
     await cardName.fill('Visa cá nhân');
     await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
     for (let i = 0; i < 100 && !(await forms()).some((e) => e.values.number === '4000056655665556'); i++) await site.waitForTimeout(100);
     const savedCard = (await forms()).filter((e) => e.values.number === '4000056655665556');
+    for (let i = 0; i < 50 && !(await forms()).some((e) => e.values.street === 'Tan Dan'); i++) await site.waitForTimeout(100);
+    const billing = (await forms()).find((e) => e.values.street === 'Tan Dan')?.values ?? {};
+    check('lưu luôn địa chỉ thanh toán: đường, thành phố, tỉnh, quốc gia, điện thoại', billing.city === 'Khoai Chau' && billing.region === 'Hung Yen' && billing.country === 'Viet Nam' && billing.tel === '0379003648', JSON.stringify(billing));
     check('lưu thẻ: đủ số thẻ, hạn, CVV, đúng tên đã gõ', savedCard.length === 1 && savedCard[0].title === 'Visa cá nhân' && savedCard[0].values.exp === '07/32' && savedCard[0].values.csc === '737', JSON.stringify(savedCard));
     await pay('2032');
     await site.waitForTimeout(2000);
@@ -863,6 +880,44 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await site.waitForFunction(() => document.querySelector('[name=f1]').value !== '');
     const payFilled = await site.evaluate(() => ['f1', 's1', 's2', 'f2'].map((n) => document.querySelector(`[name=${n}]`).value));
     check('trang thanh toán chỉ có chữ bên cạnh ô: điền đủ số thẻ, tháng, năm, CVV', JSON.stringify(payFilled) === JSON.stringify(['4000056655665556', '07', '2033', '737']), JSON.stringify(payFilled));
+    await site.goto(`http://localhost:${PORT}/pay`);
+    await site.locator('[name=a1]').click();
+    await ui.locator('.panel .row', { hasText: 'Tan Dan' }).click();
+    await site.waitForFunction(() => document.querySelector('[name=a3]').value !== '');
+    const addrFilled = await site.evaluate(() => ['c1', 'a1', 'a3', 'a4', 'ph'].map((n) => document.querySelector(`[name=${n}]`).value));
+    check('điền địa chỉ đã lưu, cả ô chọn quốc gia và tỉnh', JSON.stringify(addrFilled) === JSON.stringify(['VN', 'Tan Dan', 'Khoai Chau', 'HY', '0379003648']), JSON.stringify(addrFilled));
+
+    await site.goto(`http://localhost:${PORT}/ship2`);
+    await site.locator('[name=n]').fill('Tran Thi B');
+    await site.locator('[name=s]').fill('12 Hang Bai');
+    await site.locator('[name=c]').fill('Ha Noi');
+    await site.locator('[name=t]').fill('0912345678');
+    await site.keyboard.press('Escape');
+    await site.getByRole('button', { name: 'Tiếp tục' }).click();
+    await site.waitForURL(/\/welcome$/);
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('gửi form giao hàng có địa chỉ mới: hỏi lưu địa chỉ', ((await saveCard.textContent()) ?? '').includes('Lưu địa chỉ') && (await saveCard.getByRole('textbox', { name: 'Tên địa chỉ' }).inputValue()) === '12 Hang Bai, Ha Noi', await saveCard.textContent());
+    await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
+    for (let i = 0; i < 50 && !(await forms()).some((e) => e.values.street === '12 Hang Bai'); i++) await site.waitForTimeout(100);
+    check('lưu địa chỉ: có trong danh sách điền', (await forms()).some((e) => e.kind === 'address' && e.values.street === '12 Hang Bai' && e.values.name === 'Tran Thi B'));
+
+    await site.goto(`http://localhost:${PORT}/stripe`);
+    const cardFrame = site.frameLocator('iframe');
+    await cardFrame.locator('[name=cardnumber]').fill('5555 5555 5555 4444');
+    await cardFrame.locator('[name=cardnumber]').press('Tab');
+    await cardFrame.locator('[name=exp-date]').fill('12 / 30');
+    await cardFrame.locator('[name=exp-date]').press('Tab');
+    await cardFrame.locator('[name=cvc]').fill('123');
+    await cardFrame.locator('[name=cvc]').press('Tab');
+    await site.waitForTimeout(300);
+    await site.locator('#paybtn').click();
+    await site.waitForURL(/\/welcome$/);
+    await saveCard.waitFor({ state: 'visible', timeout: 10000 });
+    check('ô thẻ nằm trong khung của bên thanh toán (kiểu Stripe): vẫn hỏi lưu thẻ', ((await saveCard.textContent()) ?? '').includes('•••• 4444 · 12/30'), await saveCard.textContent());
+    await saveCard.getByRole('button', { name: 'Lưu', exact: true }).click();
+    for (let i = 0; i < 50 && !(await forms()).some((e) => e.values.number === '5555555555554444'); i++) await site.waitForTimeout(100);
+    const framedCard = (await forms()).find((e) => e.values.number === '5555555555554444');
+    check('thẻ từ khung: đủ số, hạn, CVV', framedCard?.values.exp === '12/30' && framedCard?.values.csc === '123' && framedCard?.title === 'Mastercard •••• 4444', JSON.stringify(framedCard));
 
     // A site-only email address on sign-up pages.
     await ext.evaluate(() => chrome.storage.local.set({ 'kaipass.alias': 'theo@gmail.com' }));
