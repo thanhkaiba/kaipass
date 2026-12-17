@@ -56,9 +56,22 @@ export function fillPage(req: FillRequest): FillResult {
   const textLike = (el: HTMLInputElement): boolean => ['text', 'email', 'tel', 'number'].includes(kind(el));
   const otpWords = /otp|totp|2fa|mfa|one-?time|verif|authenticator|security.?code|passcode|token|(^|[^a-z])code/;
   const userWords = /user|email|e-mail|login|account|identifier|phone|(^|[^a-z])id($|[^a-z])/;
+  // A password box whose name says "passcode" (Okta's) is still the password box.
+  const saysPassword = (el: HTMLInputElement): boolean =>
+    el.autocomplete === 'current-password' ||
+    el.autocomplete === 'new-password' ||
+    /password|passwd|pwd|mat.?khau/.test(
+      `${el.labels?.[0]?.textContent ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.placeholder}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase(),
+    );
   const isOtp = (el: HTMLInputElement): boolean =>
     el.autocomplete === 'one-time-code' ||
-    ((textLike(el) || kind(el) === 'password') && otpWords.test(hint(el)) && !userWords.test(hint(el)));
+    (!(kind(el) === 'password' && saysPassword(el)) &&
+      (textLike(el) || kind(el) === 'password') &&
+      otpWords.test(hint(el)) &&
+      !userWords.test(hint(el)));
 
   const focused = document.activeElement;
   const scope =

@@ -31,6 +31,18 @@ declare const __KAIPASS_TEST__: boolean;
   // ---- recognising login fields ----
 
   const OTP_WORDS = /otp|totp|2fa|mfa|one-?time|verif|authenticator|security.?code|passcode|(^|[^a-z])code/;
+  const PASSWORD_WORDS = /password|passwd|pwd|mat.?khau/;
+  /**
+   * A box that says it is for the password, whatever its name: Okta (and sites built on it) call
+   * the password box "credentials.passcode", the same name as its code box.
+   */
+  const saysPassword = (el: HTMLInputElement) =>
+    el.autocomplete === 'current-password' ||
+    el.autocomplete === 'new-password' ||
+    PASSWORD_WORDS.test(fold(`${el.labels?.[0]?.textContent ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.placeholder}`));
+  /** A box for a one-time code (not a password box whose name happens to say "passcode"). */
+  const codeBox = (el: HTMLInputElement) =>
+    el.autocomplete === 'one-time-code' || (!(kind(el) === 'password' && saysPassword(el)) && OTP_WORDS.test(hint(el)));
   const USER_WORDS = /user|email|e-mail|login|account|identifier|(^|[^a-z])id($|[^a-z])/;
   const kind = (el: HTMLInputElement) => (el.getAttribute('type') ?? 'text').toLowerCase();
   const textLike = (el: HTMLInputElement) => ['text', 'email', 'tel', 'number', ''].includes(kind(el));
@@ -83,7 +95,7 @@ declare const __KAIPASS_TEST__: boolean;
     if (kind(el) !== 'password') return [];
     const h = (i: HTMLInputElement) => fold(hint(i));
     const all = Array.from((el.form ?? document).querySelectorAll<HTMLInputElement>('input[type=password]')).filter(
-      (i) => visible(i) && !i.disabled && !i.readOnly && i.autocomplete !== 'one-time-code' && !OTP_WORDS.test(hint(i)),
+      (i) => visible(i) && !i.disabled && !i.readOnly && !codeBox(i),
     );
     const isCurrent = (i: HTMLInputElement) => i.autocomplete === 'current-password' || CURRENT_WORDS.test(h(i));
     const isNew = (i: HTMLInputElement) => i.autocomplete === 'new-password' || NEW_WORDS.test(h(i));
@@ -107,7 +119,7 @@ declare const __KAIPASS_TEST__: boolean;
   function roleOf(el: EventTarget | null): FieldRole | null {
     if (!(el instanceof HTMLInputElement) || el.disabled || el.readOnly || !visible(el)) return null;
     const h = hint(el);
-    if (el.autocomplete === 'one-time-code' || ((textLike(el) || kind(el) === 'password') && OTP_WORDS.test(h) && !USER_WORDS.test(h))) {
+    if (el.autocomplete === 'one-time-code' || ((textLike(el) || kind(el) === 'password') && codeBox(el) && !USER_WORDS.test(h))) {
       return 'otp';
     }
     if (kind(el) === 'password') {
@@ -1016,7 +1028,7 @@ declare const __KAIPASS_TEST__: boolean;
   /** Picks the password being set (sign-up, change) or used (sign-in) in a form. */
   function choosePassword(scope: ParentNode): HTMLInputElement | null {
     const all = Array.from(scope.querySelectorAll<HTMLInputElement>('input[type=password]')).filter(
-      (i) => i.value && !OTP_WORDS.test(hint(i)),
+      (i) => i.value && !codeBox(i),
     );
     if (!all.length) return null;
     const fresh = all.filter((i) => i.autocomplete === 'new-password');

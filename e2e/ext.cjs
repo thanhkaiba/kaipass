@@ -71,6 +71,10 @@ const PAGES = {
   '/flow-pass': `<form method="post" action="/flow-otp"><input name="password" type="password" autocomplete="current-password"><button type="button" aria-label="Show password">eye</button><button type="submit">Sign in</button></form>`,
   '/flow-otp': `<h1>Two-step verification</h1><form method="post" action="/flow-done"><input name="code" autocomplete="one-time-code" inputmode="numeric"><button type="submit">Verify</button></form>`,
   '/flow-done': `<h1>Signed in</h1>`,
+  // Okta (as on Airship's sign-in): the password box and the code box are both "credentials.passcode".
+  '/okta-user': `<h2>Sign In</h2><form method="post" action="/okta-pass"><label for="u">Username</label><input id="u" name="identifier" autocomplete="username"><button type="submit">Next</button></form>`,
+  '/okta-pass': `<h2>Verify with your password</h2><form method="post" action="/okta-code"><label for="p">Password</label><input id="p" type="password" name="credentials.passcode" autocomplete="current-password"><button type="submit">Verify</button></form>`,
+  '/okta-code': `<h2>Verify with Google Authenticator</h2><form method="post" action="/flow-done"><label for="c">Enter code</label><input id="c" name="credentials.passcode" autocomplete="one-time-code"><button type="submit">Verify</button></form>`,
   '/passkey': PASSKEY_PAGE,
   '/user-first': `<form><input name="identifier" type="text" autocomplete="username"><button>Next</button></form>`,
   '/otp': `<form><input name="code" autocomplete="one-time-code" inputmode="numeric"></form>`,
@@ -670,6 +674,20 @@ const rp = relyingParty({ origin: `http://localhost:${PORT}`, rpID: 'localhost' 
     await ui.locator('.toast').waitFor({ state: 'visible', timeout: 10000 });
     await site.waitForTimeout(1200);
     check('trang hỏi lại mật khẩu: không tự gửi lần hai, chỉ hiện gợi ý', posts.length === 0 && (await site.locator('[name=password]').inputValue()) === '');
+
+    // Okta names its password box "credentials.passcode": it still gets the password, not the code.
+    posts.length = 0;
+    await site.goto(`http://localhost:${PORT}/okta-user`);
+    await ui.locator('.toast .row', { hasText: 'Local site' }).click();
+    await site.waitForURL(/\/flow-done$/, { timeout: 15000 });
+    const okta = Object.fromEntries(posts.map((p) => [p.path, p.form]));
+    check('Okta: ô mật khẩu tên "passcode" được điền mật khẩu, không phải mã OTP', okta['/okta-code']?.['credentials.passcode'] === 's3cret-pw', JSON.stringify(posts));
+    check('Okta: bước mã OTP vẫn điền mã', codes().includes(okta['/flow-done']?.['credentials.passcode']), JSON.stringify(okta['/flow-done']));
+    posts.length = 0;
+    await site.goto(`http://localhost:${PORT}/okta-pass`);
+    await site.locator('#p').click();
+    await ui.locator('.panel .row').first().waitFor({ state: 'visible' });
+    check('Okta: bấm vào ô mật khẩu thì danh sách là tài khoản, không phải mã OTP', (await ui.locator('.panel').textContent()).includes('alice@example.com'));
 
     // One page with username and password: fill both and sign in.
     posts.length = 0;
