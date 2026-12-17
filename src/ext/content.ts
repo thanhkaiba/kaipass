@@ -1292,11 +1292,16 @@ declare const __KAIPASS_TEST__: boolean;
 
   const PK_TAG = 'kaipass-pk';
   const pkCard = root.querySelector<HTMLDivElement>('.pk')!;
-  const toPage = (id: number, reply: unknown) => window.postMessage({ tag: PK_TAG, dir: 'in', id, reply }, location.origin);
+  // The frame's real origin: a sandboxed frame's is "null" even though its address names a site
+  // (ChatGPT's cdn.platform.openai.com frames), and a message aimed at that address is refused.
+  const pageOrigin = self.origin;
+  const toPage = (id: number, reply: unknown) => {
+    if (pageOrigin !== 'null') window.postMessage({ tag: PK_TAG, dir: 'in', id, reply }, pageOrigin);
+  };
   /** A page inside another site's frame does not get passkeys from KaiPass. */
   const ownTop = () => {
     try {
-      return window.top!.location.origin === location.origin;
+      return pageOrigin !== 'null' && window.top!.location.origin === pageOrigin;
     } catch {
       return false;
     }
@@ -1443,7 +1448,7 @@ declare const __KAIPASS_TEST__: boolean;
     })();
   });
   // Tells the page-side script that requests can be answered from now on.
-  if (location.origin !== 'null') window.postMessage({ tag: PK_TAG, dir: 'in', type: 'ready' }, location.origin);
+  if (pageOrigin !== 'null') window.postMessage({ tag: PK_TAG, dir: 'in', type: 'ready' }, pageOrigin);
 
   /**
    * The vault was unlocked (in KaiPass's own window) while this page was showing "locked": redraw

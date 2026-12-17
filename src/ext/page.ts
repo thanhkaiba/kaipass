@@ -13,7 +13,7 @@
  */
 (() => {
   const w = window as unknown as { __kaipassPk?: boolean };
-  if (w.__kaipassPk || typeof PublicKeyCredential === 'undefined' || !navigator.credentials || location.origin === 'null') return;
+  if (w.__kaipassPk || typeof PublicKeyCredential === 'undefined' || !navigator.credentials || self.origin === 'null') return;
   w.__kaipassPk = true;
 
   const TAG = 'kaipass-pk';
@@ -58,7 +58,7 @@
     }
   });
 
-  const post = (id: number, type: string, payload: unknown) => window.postMessage({ tag: TAG, dir: 'out', id, type, payload }, location.origin);
+  const post = (id: number, type: string, payload: unknown) => window.postMessage({ tag: TAG, dir: 'out', id, type, payload }, self.origin);
 
   /** Asks KaiPass; answers "native" when KaiPass is not there (yet) to answer. */
   async function ask(type: string, payload: unknown, signal?: AbortSignal | null): Promise<Reply> {
